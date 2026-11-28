@@ -3,7 +3,9 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { load } from 'cheerio';
 import type { Driver } from 'neo4j-driver';
 import { publicGet } from './publicFetch.js';
-import { generateWithAnthropic, LINK_CANDIDATE, type ProfileAgentGenerator } from './profileAgent.js';
+import { generateWithAnthropic, type ProfileAgentGenerator } from './profileAgent.js';
+
+const LINK_CANDIDATE = /(?:\b[a-z][a-z0-9+.-]*:\/\/|www\.)[^\s<>"“”‘’`]+|(?:\b[a-z][a-z0-9+.-]*:\/*|\/\/)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#][^\s<>()[\]"'“”‘’`]*)?/giu;
 
 const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/;
 const keyPattern = /^[a-f0-9]{64}$/;
