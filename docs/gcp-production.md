@@ -140,8 +140,10 @@ The database is shared and is sometimes restarted. The server stays up through t
   and `database` says whether it is available and initialized. Do not restart on `degraded`.
 - `GET /health/ready` answers 503 while the database is away or startup has not finished.
   Use it, not `/health`, to decide that a deploy is serving.
-- `/api/*` answers 503 `{code:"database_unavailable"}` with `Retry-After: 5` once an outage is
-  detected. The first requests to meet an outage in an older handler can still answer 500 or 502.
+- `/api/*` answers 503 `{code:"database_unavailable"}` with `Retry-After: 5` while the database
+  is marked unavailable or startup has not finished. `/api/connector/mcp` is mounted before that
+  gate and is not covered. The first requests of an outage can still get a 500 from handlers that
+  catch database errors themselves; the monitor marks the outage within seconds.
 - The server probes the database on a timer and carries on by itself when it returns.
   Startup waits with backoff instead of exiting.
 - Logs: one `[database] unavailable (...)` line and one `[database] available again` line per outage.
