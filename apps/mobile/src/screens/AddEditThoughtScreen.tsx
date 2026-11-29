@@ -28,6 +28,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { getColors } from '../theme/colors';
 import { createThought, updateThought, ThoughtKind, ThoughtStatus } from '../services/thoughts';
 import { streamErrorMessage } from './streamError';
+import { api } from '../api/client';
 import type { ThoughtsNavProp, ThoughtsRouteProps } from '../navigation/types';
 
 const KINDS: { value: ThoughtKind; label: string; color: string }[] = [
@@ -36,6 +37,14 @@ const KINDS: { value: ThoughtKind; label: string; color: string }[] = [
   { value: 'decision',    label: 'Decision',    color: '#b3541e' },
   { value: 'commitment',  label: 'Commitment',  color: '#4a7c59' },
   { value: 'reminder',    label: 'Reminder',    color: '#c07b28' },
+];
+
+type UpdatesFeed = 'public' | 'private' | null;
+// Sharing to the updates feed is explicit and per entry; tags are its topics.
+const FEEDS: { value: UpdatesFeed; label: string }[] = [
+  { value: null, label: 'Not shared' },
+  { value: 'public', label: 'Public updates' },
+  { value: 'private', label: 'Private readers' },
 ];
 
 const STATUSES: { value: ThoughtStatus; label: string }[] = [
@@ -56,6 +65,7 @@ export function AddEditThoughtScreen() {
   const [text, setText] = useState(existing?.text ?? '');
   const [kind, setKind] = useState<ThoughtKind>(existing?.kind ?? 'observation');
   const [status, setStatus] = useState<ThoughtStatus>(existing?.status ?? 'none');
+  const [feed, setFeed] = useState<UpdatesFeed>(existing?.feed ?? null);
   const [saving, setSaving] = useState(false);
 
   const inputRef = useRef<TextInput>(null);
@@ -79,10 +89,14 @@ export function AddEditThoughtScreen() {
 
     setSaving(true);
     try {
+      let id = existing?.id;
       if (isEdit && existing) {
         await updateThought(existing.id, { text: trimmed, kind, status });
       } else {
-        await createThought({ text: trimmed, kind, status });
+        id = (await createThought({ text: trimmed, kind, status }))?.id;
+      }
+      if (id && feed !== (existing?.feed ?? null)) {
+        await api.shareThoughtToUpdates(id, feed);
       }
       navigation.goBack();
     } catch (e) {
@@ -90,7 +104,7 @@ export function AddEditThoughtScreen() {
     } finally {
       setSaving(false);
     }
-  }, [text, kind, status, isEdit, existing, navigation]);
+  }, [text, kind, status, feed, isEdit, existing, navigation]);
 
   const handleCancel = useCallback(() => {
     navigation.goBack();
@@ -187,6 +201,36 @@ export function AddEditThoughtScreen() {
             );
           })}
         </View>
+
+        {/* Updates feed: explicit sharing; tags become the feed's topics */}
+        <Text style={[styles.sectionLabel, { color: c.textSecondary }]}>Updates feed</Text>
+        <View style={styles.pickerRow} accessibilityRole="radiogroup" accessibilityLabel="Updates feed">
+          {FEEDS.map((f) => {
+            const selected = feed === f.value;
+            return (
+              <TouchableOpacity
+                key={f.label}
+                accessibilityRole="radio"
+                accessibilityState={{ selected }}
+                onPress={() => setFeed(f.value)}
+                style={[
+                  styles.pill,
+                  { backgroundColor: selected ? c.primary + '22' : c.surface, borderColor: selected ? c.primary : c.border },
+                ]}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.pillText, { color: selected ? c.primary : c.textSecondary }]}>{f.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {feed && (
+          <Text style={[styles.sectionLabel, { color: c.textSecondary }]}>
+            {feed === 'public'
+              ? 'Anyone with your feed link can read this, including RSS readers.'
+              : 'Only people you invite can read this. Revoking someone stops their access.'}
+          </Text>
+        )}
 
         {/* Action buttons */}
         <View style={styles.actions}>

@@ -279,6 +279,8 @@ router.get('/', requireAuth, async (req: Request, res: Response) => {
         sourceConversationId: CASE WHEN EXISTS { MATCH (u)-[:PARTICIPATES_IN]->(:Conversation {id: m.conversationId}) } THEN m.conversationId ELSE null END,
         sourceConversationName: CASE WHEN EXISTS { MATCH (u)-[:PARTICIPATES_IN]->(conv) } THEN conv.name ELSE null END,
         scopeConversationId: t.scopeConversationId,
+        // Updates feed sharing (owner-only list): 'public' | 'private' | null.
+        feed: t.feed,
         collapsed: ${collapsedExpr()}
       } AS thought
       ORDER BY t.createdAt DESC

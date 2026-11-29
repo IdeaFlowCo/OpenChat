@@ -1,4 +1,5 @@
 import { PublishedAsks } from '../components/PublishedAsks';
+import { ProfileUpdates } from '../components/ProfileUpdates';
 /**
  * A cached conversation participant must not keep a person's profile visible
  * after the authenticated official-profile lookup denies access. The lookup
@@ -324,6 +325,9 @@ export function ContactProfileScreen() {
           </Card>
         </>
       )}
+
+      {/* Updates they shared that you may read; let them read your private updates. */}
+      {!user.isBot && <ProfileUpdates userId={userId} name={displayName} isSelf={isSelf} />}
 
       {/* What they are asking for, limited to what they shared with you. */}
       <PublishedAsks publisherId={userId} />
