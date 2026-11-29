@@ -12,7 +12,7 @@ import { processLinkPreviews } from '../services/linkPreview.js';
 import { createThoughtsFromMessageTags } from '../services/extractThoughtsFromMessage.js';
 import { maybeTriggerAssistant } from '../services/assistantTrigger.js';
 import { maybeTriggerSecretary } from '../services/secretary.js';
-import { noteDatabaseError } from '../services/databaseHealth.js';
+import { getDatabaseStatus, noteDatabaseError } from '../services/databaseHealth.js';
 import { dispatchMessageEvent } from '../services/webhookDispatch.js';
 import { resolveMentionedUserIds } from '../services/messageMentions.js';
 import { scheduleVisionReplyDelivery } from '../services/visionBridge.js';
@@ -421,7 +421,8 @@ export function setupChatSocket(io: Server): void {
 
     // Update presence
     socket.on('presence:update', async (data: { status?: string; statusMessage?: string }) => {
-      const { status, statusMessage } = data;
+      // A client may send no payload at all; that must not throw inside this handler.
+      const { status, statusMessage } = data ?? {};
       const validStatuses = ['available', 'away', 'busy', 'invisible', 'offline'];
 
       if (status && !validStatuses.includes(status)) {
@@ -435,6 +436,8 @@ export function setupChatSocket(io: Server): void {
 
     // Heartbeat
     socket.on('heartbeat', async () => {
+      // While the database is known to be away, do not queue one doomed write per heartbeat per client.
+      if (!getDatabaseStatus().available) return;
       await bestEffortPresence(() => updateLastSeen(userId));
     });
 
@@ -444,12 +447,8 @@ export function setupChatSocket(io: Server): void {
 
       // Clean up socket tracking
       userSockets.get(userId)?.delete(socket.id);
-      if (userSockets.get(userId)?.size === 0) {
-        userSockets.delete(userId);
-        // User has no more connections - mark offline
-        await bestEffortPresence(() => updateUserPresence(userId, 'offline'));
-        void bestEffortPresence(() => broadcastPresenceToContacts(io, userId, 'offline'));
-      }
+      const wentOffline = userSockets.get(userId)?.size === 0;
+      if (wentOffline) userSockets.delete(userId);
 
       socketUsers.delete(socket.id);
 
@@ -461,6 +460,13 @@ export function setupChatSocket(io: Server): void {
         }
       }
       socketConversations.delete(socket.id);
+
+      // In-memory tracking is cleaned up first, so a slow or unavailable database never delays it.
+      if (wentOffline) {
+        // User has no more connections - mark offline
+        await bestEffortPresence(() => updateUserPresence(userId, 'offline'));
+        void bestEffortPresence(() => broadcastPresenceToContacts(io, userId, 'offline'));
+      }
     });
   });
 }
@@ -468,7 +474,7 @@ export function setupChatSocket(io: Server): void {
 /** Run a presence write or broadcast; a failure is recorded and dropped, never thrown. */
 async function bestEffortPresence(task: () => Promise<void>): Promise<void> {
   try { await task(); }
-  catch (error) { if (!noteDatabaseError(error)) console.warn('[presence] update failed'); }
+  catch (error) { if (!noteDatabaseError(error)) console.warn('[presence] update failed:', (error as { code?: unknown })?.code ?? (error as Error)?.name ?? 'error'); }
 }
 
 async function updateUserPresence(userId: string, status: string, statusMessage?: string): Promise<void> {

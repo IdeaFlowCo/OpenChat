@@ -141,7 +141,7 @@ integration('the server survives a database outage', () => {
     expect(firstRead.body.code).toBe('database_unavailable');
 
     // Exercise all presence paths while the database is away.
-    for (let i = 0; i < 6; i++) { socket.emit('heartbeat'); socket.emit('presence:update', { status: 'away' }); await wait(500); }
+    for (let i = 0; i < 6; i++) { socket.emit('heartbeat'); socket.emit('presence:update', { status: 'away' }); socket.emit('presence:update'); await wait(500); }
     await until('health degraded', async () => (await http('/health')).body?.status === 'degraded', 30_000);
     expect(exit).toBeNull();
     expect(socket.connected).toBe(true);

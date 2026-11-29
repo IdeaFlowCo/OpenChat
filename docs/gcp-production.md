@@ -130,3 +130,21 @@ response rather than the previous SPA fallback.
 
 The retired AWS Lightsail address `3.216.129.34` is historical only. Do not use
 it for deploys, logs, database access, or health checks.
+
+## When Neo4j is unavailable
+
+The database is shared and is sometimes restarted. The server stays up through that
+(`apps/server/src/services/databaseHealth.ts`):
+
+- `GET /health` always answers 200 while the process runs. `status` is `ok` or `degraded`,
+  and `database` says whether it is available and initialized. Do not restart on `degraded`.
+- `GET /health/ready` answers 503 while the database is away or startup has not finished.
+  Use it, not `/health`, to decide that a deploy is serving.
+- `/api/*` answers 503 `{code:"database_unavailable"}` with `Retry-After: 5` once an outage is
+  detected. The first requests to meet an outage in an older handler can still answer 500 or 502.
+- The server probes the database on a timer and carries on by itself when it returns.
+  Startup waits with backoff instead of exiting.
+- Logs: one `[database] unavailable (...)` line and one `[database] available again` line per outage.
+- The process still exits on a startup fault that is not an outage (for example a rejected
+  credential) and on unhandled errors.
+- A busy connection pool ("Connection acquisition timed out") is treated as load, not as an outage.
