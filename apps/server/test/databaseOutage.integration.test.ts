@@ -18,7 +18,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const uri = process.env.NEO4J_TEST_URI;
 const user = process.env.NEO4J_TEST_USER;
 const password = process.env.NEO4J_TEST_PASSWORD;
-const integration = uri && user && password ? describe.sequential : describe.skip;
+const testConfig = uri && user && password ? { uri, user, password } : undefined;
+const integration = testConfig ? describe.sequential : describe.skip;
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JWT_SECRET = 'database-outage-test-secret';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -28,7 +29,7 @@ const freePort = () => new Promise<number>((resolve, reject) => {
 });
 
 integration('the server survives a database outage', () => {
-  const upstream = new URL(uri!.replace(/^(bolt|neo4j)(\+s{1,2})?:/, 'http:'));
+  let upstream: URL;
   let proxyPort = 0, appPort = 0;
   let proxy: net.Server | undefined; let pipes = new Set<net.Socket>();
   let child: ChildProcess | undefined; let output = ''; let exit: { code: number | null; signal: string | null } | null = null;
@@ -81,11 +82,13 @@ integration('the server survives a database outage', () => {
   });
 
   beforeAll(async () => {
+    if (!testConfig) throw new Error('Neo4j test configuration is incomplete');
+    upstream = new URL(testConfig.uri.replace(/^(bolt|neo4j)(\+s{1,2})?:/, 'http:'));
     proxyPort = await freePort(); appPort = await freePort();
     // Start with the database DOWN: the old server exited here and was restarted in a loop.
     child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
       cwd: serverDir, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, NEO4J_URI: `bolt://127.0.0.1:${proxyPort}`, NEO4J_USER: user!, NEO4J_PASSWORD: password!, PORT: String(appPort), JWT_SECRET, NODE_ENV: 'test', SLACK_ERROR_WEBHOOK_URL: '' },
+      env: { ...process.env, NEO4J_URI: `bolt://127.0.0.1:${proxyPort}`, NEO4J_USER: testConfig.user, NEO4J_PASSWORD: testConfig.password, PORT: String(appPort), JWT_SECRET, NODE_ENV: 'test', SLACK_ERROR_WEBHOOK_URL: '' },
     });
     child.stdout!.on('data', chunk => { output += chunk; }); child.stderr!.on('data', chunk => { output += chunk; });
     childExited = new Promise(resolve => {
