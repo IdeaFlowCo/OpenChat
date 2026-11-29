@@ -1,3 +1,4 @@
+import { isDatabaseUnavailable } from '../services/databaseHealth.js';
 import { websiteRecipientRoutes, type ReviewedWebsiteSend } from './websiteRecipient.js';
 import { assertCommunityPosting, CommunityError } from '../services/communities.js';
 import { checkContextReadAccess, checkContextWriteAccess } from '../services/contextAccess.js';
@@ -148,7 +149,7 @@ function toJS(value: unknown): unknown {
 // GET /api/chat/conversations - List user's conversations
 // Omits DM conversations where the other participant has blocked me (OpenChat-46p).
 // Includes containsBot field (OpenChat-ds3).
-router.get('/conversations', resolveActor, async (req: Request, res: Response) => {
+router.get('/conversations', resolveActor, async (req: Request, res: Response, next) => {
   const session = getDriver().session();
   const userId = req.user!.userId;
 
@@ -158,6 +159,7 @@ router.get('/conversations', resolveActor, async (req: Request, res: Response) =
     const conversations = result.records.map(r => toJS(r.get('conversation')));
     res.json(conversations);
   } catch (error) {
+    if (isDatabaseUnavailable(error)) { next(error); return; }
     console.error('Error fetching conversations:', error);
     res.status(500).json({ error: 'Failed to fetch conversations' });
   } finally {
@@ -167,7 +169,7 @@ router.get('/conversations', resolveActor, async (req: Request, res: Response) =
 
 // GET /api/chat/unread-total - Total unread messages for the navbar badge.
 // JWT-only: embedded clients mint a short-lived user JWT before polling.
-router.get('/unread-total', requireAuth, async (req: Request, res: Response) => {
+router.get('/unread-total', requireAuth, async (req: Request, res: Response, next) => {
   const session = getDriver().session();
   const userId = req.user!.userId;
 
@@ -176,6 +178,7 @@ router.get('/unread-total', requireAuth, async (req: Request, res: Response) => 
     const unreadTotal = result.records[0]?.get('unreadTotal');
     res.json({ unreadTotal: unreadTotal ? toJS(unreadTotal) : 0 });
   } catch (error) {
+    if (isDatabaseUnavailable(error)) { next(error); return; }
     console.error('Error fetching unread total:', error);
     res.status(500).json({ error: 'Failed to fetch unread total' });
   } finally {
