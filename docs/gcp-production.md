@@ -147,4 +147,6 @@ The database is shared and is sometimes restarted. The server stays up through t
 - Logs: one `[database] unavailable (...)` line and one `[database] available again` line per outage.
 - The process still exits on a startup fault that is not an outage (for example a rejected
   credential) and on unhandled errors.
-- A busy connection pool ("Connection acquisition timed out") is treated as load, not as an outage.
+- An exhausted connection pool ("Connection acquisition timed out") also reads as an outage: the API
+  answers 503 until a probe succeeds. That is deliberate, because a database that accepts connections
+  but never answers looks the same.

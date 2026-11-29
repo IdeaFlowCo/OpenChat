@@ -8,9 +8,10 @@ const UNAVAILABLE_CODES = new Set([
   'Neo.TransientError.Cluster.NotALeader', 'Neo.ClientError.Cluster.NotALeader',
   'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
 ]);
-// "Connection acquisition timed out" is deliberately absent: a busy pool is load, not an outage,
-// and must not turn the whole API to 503.
-const UNAVAILABLE_TEXT = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|Failed to connect to server|Could not perform discovery|No routing servers available|Connection was closed by server|Pool is closed/i;
+// "Connection acquisition timed out" stays in: a server that accepts TCP but never answers Bolt
+// surfaces only as that error, and at startup it must be waited out, not exited on. The cost is that a
+// truly exhausted pool also reads as an outage: the API sheds load with 503 until a probe succeeds.
+const UNAVAILABLE_TEXT = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|Connection acquisition timed out|Failed to connect to server|Could not perform discovery|No routing servers available|Connection was closed by server|Pool is closed/i;
 
 /**
  * True when an error means the database could not be reached. Authentication
