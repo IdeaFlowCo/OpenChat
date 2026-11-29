@@ -24,6 +24,10 @@ import { Server } from 'socket.io';
 import { attachMachineRelay } from './websocket/machineRelay.js';
 import { marked } from 'marked';
 import { initDatabase, closeDatabase, getDriver } from './db.js';
+import {
+  databaseUnavailableErrorHandler, getDatabaseStatus, installDatabaseOutageGuards, markDatabaseInitialized,
+  requireDatabase, retryWhileUnavailable, startDatabaseMonitor,
+} from './services/databaseHealth.js';
 import authRoutes from './routes/auth.js';
 import entryIntentsRoutes from './routes/entryIntents.js';
 import chatRoutes from './routes/chat.js';
@@ -127,14 +131,26 @@ app.post('/api/connector/mcp', express.raw({ type:'application/json', limit:'7mb
 app.use(privateGraphBody);
 // Imported chat payloads are parsed by their own route, after authentication, with a larger limit.
 app.use(exceptImportBody(express.json()));
+// Every API call needs the database. While it is away, answer 503 at once.
+app.use('/api', requireDatabase);
 app.use('/api', connectorOperationGuard);
 // Vision partner sessions are deny-by-default (see routes/visionBridge.ts).
 app.use('/api', visionSessionGuard);
 
 // Health check
+// Liveness: always 200 while the process runs, so a database outage never gets the
+// server restarted. `status` and `database` say whether it can actually serve.
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString(), capabilities: { contextLane: isContextLaneEnabled() } });
+  const database = getDatabaseStatus();
+  const serving = database.available && database.initialized;
+  res.set('Cache-Control', 'no-store').json({
+    status: serving ? 'ok' : 'degraded', timestamp: new Date().toISOString(),
+    database: { available: database.available, initialized: database.initialized, since: database.since },
+    capabilities: { contextLane: isContextLaneEnabled() },
+  });
 });
+// Readiness: 503 while the database is away or startup has not finished.
+app.get('/health/ready', requireDatabase, (_req, res) => { res.set('Cache-Control', 'no-store').json({ status: 'ok' }); });
 
 // Project landing page (/, /about) and static brand assets. The application
 // itself has one canonical responsive browser entry point at /app/.
@@ -656,6 +672,8 @@ app.use((_req, res) => {
 // only catches errors that are `next(err)`'d — non-error normal traffic
 // flows through untouched. See server/src/services/errorNotifier.ts.
 import { errorNotifierMiddleware } from './services/errorNotifier.js';
+// A database outage that reaches here as a thrown error is a 503, and is not paged as a server error.
+app.use(databaseUnavailableErrorHandler);
 app.use(errorNotifierMiddleware);
 
 // Start server
@@ -664,86 +682,81 @@ const PORT = parseInt(process.env.PORT || '41851', 10);
 let stopContextWebhookWorker: (()=>void) | undefined;
 let stopHostedContextWorker: (()=>void) | undefined;
 let stopVisionReplyWorker: (()=>void) | undefined;
+let stopDatabaseMonitor: (()=>void) | undefined;
+let shuttingDown = false;
+
+/** Schema and indexes. Every statement is IF NOT EXISTS, so the whole block is safe to run again. */
+async function prepareDatabase() {
+  await initDatabase();
+  await ensureContextWebhookIndexes(getDriver());
+  await ensureHostedContextIndexes(getDriver());
+  await ensureProfileAgentIndexes(getDriver());
+}
+
+/** A startup step the server can run without: logged, and never fatal. */
+async function optionalStep(label: string, step: () => Promise<unknown>) {
+  try { await step(); console.log(`${label} ensured`); }
+  catch (e) { console.error(`Failed to ensure ${label}:`, e); }
+}
+
 async function start() {
-  try {
-    await initDatabase();
-    console.log('Connected to Neo4j database');
-    await ensureContextWebhookIndexes(getDriver());
-    stopContextWebhookWorker = startContextWebhookWorker(getDriver());
-    await ensureHostedContextIndexes(getDriver());
-    await ensureProfileAgentIndexes(getDriver());
-    stopHostedContextWorker = startHostedContextWorker(getDriver());
-    stopVisionReplyWorker = startVisionReplyWorker(getDriver());
-
-    const sanitizedNames = await sanitizeLegacyPublicDisplayNames();
-    if (sanitizedNames > 0) {
-      console.log(`Replaced ${sanitizedNames} legacy email-like display name(s)`);
-    }
-
-    // In-app Assistant bot (openchat-bfn.3): ensure the singleton bot User
-    // exists so direct conversations can include it.
-    try {
-      await ensureAssistantUser();
-      console.log('Assistant bot user ensured');
-    } catch (e) {
-      console.error('Failed to ensure assistant user:', e);
-    }
-
-    // GroupBrain external bot (openchat bot-channel): ensure a dedicated bot
-    // User (distinct id from the in-app assistant) exists so groupbrain's DMs
-    // and rooms are its own identity.
-    try {
-      await ensureGroupbrainBotUser();
-      console.log('GroupBrain bot user ensured');
-    } catch (e) {
-      console.error('Failed to ensure groupbrain bot user:', e);
-    }
-
-    try {
-      await ensureWebhookIndex();
-      console.log('Webhook owner index ensured');
-    } catch (e) {
-      console.error('Failed to ensure webhook index:', e);
-    }
-
-    try {
-      await ensureAgentIntentIndexes();
-      await ensureAgentSocialLayerIndexes();
-      await reconcileAgentDeliveries(io);
-      console.log('Agent intent indexes ensured');
-    } catch (e) {
-      console.error('Failed to ensure agent intent indexes:', e);
-    }
-
-    try {
-      await ensurePrivateGraphIndexes();
-      console.log('Private graph indexes ensured');
-    } catch (e) {
-      console.error('Failed to ensure private graph indexes:', e);
-    }
-
-    // Semantic search (openchat-bfn.2): idempotently create the Message
-    // embedding vector index. Non-fatal — keyword search works regardless.
-    try {
-      await ensureVectorIndex();
-      console.log('Message embedding vector index ensured');
-    } catch (e) {
-      console.error('Failed to ensure vector index (semantic search may be unavailable):', e);
-    }
-
+  // Listen first. While the database is away the server answers /health (degraded) and
+  // 503 for the API; it must not exit and be restarted in a loop until the database returns.
+  await new Promise<void>((resolve) => {
     httpServer.listen(PORT, () => {
       console.log(`OpenChat server running on http://localhost:${PORT}`);
       console.log(`WebSocket server ready`);
+      resolve();
     });
+  });
+  stopDatabaseMonitor = startDatabaseMonitor(() => getDriver().getServerInfo());
+  try {
+    // Waits with backoff for as long as the database is unreachable. Any other failure
+    // (a rejected credential, a broken statement) is a fault to fix and still ends startup.
+    await retryWhileUnavailable(prepareDatabase, { stopped: () => shuttingDown });
+    console.log('Connected to Neo4j database');
+    stopContextWebhookWorker = startContextWebhookWorker(getDriver());
+    stopHostedContextWorker = startHostedContextWorker(getDriver());
+    stopVisionReplyWorker = startVisionReplyWorker(getDriver());
+    // Serve from here on: what follows is housekeeping the API does not wait for.
+    markDatabaseInitialized();
+
+    await optionalStep('Legacy display names', async () => {
+      const sanitizedNames = await sanitizeLegacyPublicDisplayNames();
+      if (sanitizedNames > 0) console.log(`Replaced ${sanitizedNames} legacy email-like display name(s)`);
+    });
+    // In-app Assistant bot (openchat-bfn.3): ensure the singleton bot User
+    // exists so direct conversations can include it.
+    await optionalStep('Assistant bot user', ensureAssistantUser);
+    // GroupBrain external bot (openchat bot-channel): ensure a dedicated bot
+    // User (distinct id from the in-app assistant) exists so groupbrain's DMs
+    // and rooms are its own identity.
+    await optionalStep('GroupBrain bot user', ensureGroupbrainBotUser);
+    await optionalStep('Webhook owner index', ensureWebhookIndex);
+    await optionalStep('Agent intent indexes', async () => {
+      await ensureAgentIntentIndexes();
+      await ensureAgentSocialLayerIndexes();
+      await reconcileAgentDeliveries(io);
+    });
+    await optionalStep('Private graph indexes', ensurePrivateGraphIndexes);
+    // Semantic search (openchat-bfn.2): idempotently create the Message
+    // embedding vector index. Non-fatal — keyword search works regardless.
+    await optionalStep('Message embedding vector index', ensureVectorIndex);
   } catch (error) {
+    if (shuttingDown) return;
     console.error('Failed to start server:', error);
     process.exit(1);
   }
 }
 
+// A promise or callback that failed because the database is away must not end the process.
+installDatabaseOutageGuards();
+
 // Graceful shutdown
 process.on('SIGTERM', async () => {
   console.log('Shutting down...');
+  shuttingDown = true;
+  stopDatabaseMonitor?.();
   stopContextWebhookWorker?.();
   stopHostedContextWorker?.();
   stopVisionReplyWorker?.();
@@ -753,6 +766,8 @@ process.on('SIGTERM', async () => {
 
 process.on('SIGINT', async () => {
   console.log('Shutting down...');
+  shuttingDown = true;
+  stopDatabaseMonitor?.();
   stopContextWebhookWorker?.();
   stopHostedContextWorker?.();
   stopVisionReplyWorker?.();

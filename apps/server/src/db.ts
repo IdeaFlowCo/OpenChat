@@ -19,7 +19,14 @@ export function getDriver(): Driver {
     const user = process.env.NEO4J_USER || 'neo4j';
     const password = process.env.NEO4J_PASSWORD || '';
 
-    driver = neo4j.driver(uri, neo4j.auth.basic(user, password));
+    // The database is shared and sometimes restarts. Fail a request within seconds instead of
+    // holding it for the default minute; managed transactions keep the driver's own retry with
+    // backoff. See services/databaseHealth.ts for how an outage is survived.
+    driver = neo4j.driver(uri, neo4j.auth.basic(user, password), {
+      connectionTimeout: 5_000,
+      connectionAcquisitionTimeout: 10_000,
+      maxTransactionRetryTime: 15_000,
+    });
   }
   return driver;
 }
