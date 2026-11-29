@@ -48,6 +48,8 @@ jobs:
           apps/server/test/agentNetwork.expiry.test.ts
           apps/server/test/agentNetwork.route.test.ts
           apps/server/test/agentNetwork.integration.test.ts
+          apps/server/test/databaseHealth.unit.test.ts
+          apps/server/test/databaseOutage.integration.test.ts
           apps/server/test/chatUnread.route.test.ts
           apps/server/test/chatUnread.integration.test.ts
           apps/server/test/chatMarkUnread.route.test.ts
