@@ -17,7 +17,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 it('tells an outage from a fault: only "could not reach the database" is retryable', () => {
   for (const error of [
     unavailable(), refused(), new Neo4jError('session expired', neo4j.error.SESSION_EXPIRED),
-    new Error('Pool is closed, it is no more able to serve requests.'),
+    new Error('Connection acquisition timed out in 10000 ms.'), new Error('Pool is closed, it is no more able to serve requests.'),
     Object.assign(new Error('wrapped'), { cause: refused() }), new AggregateError([refused()], 'all attempts failed'),
     new Neo4jError('db is starting', 'Neo.TransientError.General.DatabaseUnavailable'),
   ]) expect(isDatabaseUnavailable(error), String((error as Error).message)).toBe(true);
@@ -25,8 +25,6 @@ it('tells an outage from a fault: only "could not reach the database" is retryab
     new Neo4jError('The client is unauthorized due to authentication failure.', 'Neo.ClientError.Security.Unauthorized'),
     new Neo4jError('Invalid input', 'Neo.ClientError.Statement.SyntaxError'),
     new Neo4jError('already exists: ECONNREFUSED is only text here', 'Neo.ClientError.Schema.ConstraintValidationFailed'),
-    // A busy pool is load, not an outage.
-    new Error('Connection acquisition timed out in 10000 ms.'),
     new TypeError("Cannot read properties of undefined (reading 'get')"), new Error('Message unavailable'), null, undefined, 'ECONNREFUSED', 42,
   ]) expect(isDatabaseUnavailable(error), String(error)).toBe(false);
 });
