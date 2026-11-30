@@ -57,7 +57,10 @@ Set `OPENCHAT_PUBLIC_ORIGIN` to change the origin used in feed links (default
 **Account export** (`GET /api/auth/export`) includes each Stream entry's
 `feed`, `feedSharedAt` and `tags`, and `updatesFeed.readers`: the readers you
 invited with their status. It never includes reader keys or key hashes, so a
-private RSS link never outlives the server that issued it.
+private RSS link never outlives the server that issued it: after a move,
+invite readers again for new links. Readers are listed whatever the export
+`range`; Stream entries (and so their feed flags) follow the range, so use
+`all_time` to capture all sharing state.
 
 ## Not yet
 

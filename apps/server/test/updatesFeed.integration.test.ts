@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -32,6 +32,8 @@ integration('updates feed: public RSS, private readers, revocation', () => {
   const secret = 'fixture-only-updates-jwt';
   let server: Server;
   let base: string;
+  // Capabilities issued during the run, to prove none ever reaches an export.
+  const issuedKeys: string[] = [];
 
   async function run(query: string, params = {}) {
     const session = fixture.driver!.session();
@@ -157,6 +159,7 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     const urlB = new URL(inviteB.body.privateFeedUrl);
     expect(urlA.origin).toBe('https://chat.example.test');
     const keyA = urlA.searchParams.get('key')!, keyB = urlB.searchParams.get('key')!;
+    issuedKeys.push(keyA, keyB);
     expect(keyA).toMatch(/^[0-9a-f]{64}$/);
     const privatePath = (reader: string, key?: string) =>
       `/api/feeds/${author}/private.xml?reader=${reader}${key === undefined ? '' : `&key=${key}`}`;
@@ -185,6 +188,7 @@ integration('updates feed: public RSS, private readers, revocation', () => {
 
     const again = await api('/api/updates/readers', author, 'POST', { readerId: alice });
     const keyA2 = new URL(again.body.privateFeedUrl).searchParams.get('key')!;
+    issuedKeys.push(keyA2);
     expect(keyA2).not.toBe(keyA);
     expect((await rss(privatePath(alice, keyA))).code).toBe(404);
     expect(titles((await rss(privatePath(alice, keyA2))).xml)).toEqual(['Private: moving in March', 'Private: offer accepted']);
@@ -211,16 +215,28 @@ integration('updates feed: public RSS, private readers, revocation', () => {
   });
 
   it('the account export carries shared state, topics and readers, never reader keys', async () => {
+    // Revoke bob so the export shows both states.
+    expect((await api(`/api/updates/readers/${bob}`, author, 'DELETE')).code).toBe(204);
     const response = await fetch(`${base}/api/auth/export?range=all_time`, { headers: { authorization: `Bearer ${token(author)}` } });
     expect(response.status).toBe(200);
-    const exported = JSON.parse(await response.text());
+    const text = await response.text();
+    const exported = JSON.parse(text);
     const launch = exported.thoughts.find((t: { text: string }) => t.text === 'Shipped the v2 launch');
     expect(launch).toMatchObject({ feed: 'public', tags: ['professional'] });
     expect(launch.feedSharedAt).toBeTruthy();
     const never = exported.thoughts.find((t: { text: string }) => t.text === 'Private musing, never shared');
     expect(never.feed ?? null).toBeNull();
-    const readers = exported.updatesFeed.readers.map((r: { readerId: string; status: string }) => [r.readerId, r.status]).sort();
-    expect(readers).toEqual([[alice, 'active'], [bob, 'active']].sort());
-    expect(JSON.stringify(exported.updatesFeed)).not.toMatch(/keyHash|[0-9a-f]{64}/);
+    const readers = exported.updatesFeed.readers as Record<string, unknown>[];
+    expect(readers.map(r => [r.readerId, r.status]).sort()).toEqual([[alice, 'active'], [bob, 'revoked']].sort());
+    for (const reader of readers) {
+      expect(Object.keys(reader).sort()).toEqual(['createdAt', 'readerId', 'readerName', 'status', 'updatedAt']);
+    }
+    // No capability issued in this run, nor its hash, appears anywhere in the export.
+    expect(issuedKeys.length).toBe(3);
+    for (const key of issuedKeys) {
+      expect(text).not.toContain(key);
+      expect(text).not.toContain(createHash('sha256').update(key).digest('hex'));
+    }
+    expect(text).not.toContain('keyHash');
   });
 });

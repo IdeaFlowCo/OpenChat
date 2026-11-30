@@ -751,11 +751,12 @@ router.get('/export', requireAuth, requireDirectSession, async (req: Request, re
         // Never the key hash: old private links must not outlive the old host.
         WITH u
         OPTIONAL MATCH (u)-[g:FEED_READER]->(reader:User)
-        WITH g, reader ORDER BY g.createdAt ASC
-        RETURN collect(CASE WHEN g IS NULL THEN null ELSE {
+        WITH g, reader WHERE g IS NOT NULL
+        ORDER BY g.createdAt ASC, reader.id ASC
+        RETURN collect({
           readerId: reader.id, readerName: reader.name, status: g.status,
-          createdAt: toString(g.createdAt), updatedAt: toString(g.updatedAt)
-        } END) AS feedReaders
+          createdAt: g.createdAt, updatedAt: g.updatedAt
+        }) AS feedReaders
       }
       CALL {
         WITH u

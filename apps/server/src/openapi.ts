@@ -231,7 +231,30 @@ const AccountExport = {
     conversations: { type: 'array', items: { $ref: '#/components/schemas/Conversation' } },
     messageCount: { type: 'integer' },
     messages: { type: 'array', items: { $ref: '#/components/schemas/Message' } },
-    thoughts: { type: 'array', items: { type: 'object' } },
+    thoughts: {
+      type: 'array',
+      description: 'Your Stream entries. `feed` is null (not shared), "public" or "private"; `tags` are the topics; `feedSharedAt` is when it was shared.',
+      items: { type: 'object' },
+    },
+    updatesFeed: {
+      type: 'object',
+      description: 'Updates-feed readers you invited, independent of `range`. Reader keys and key hashes are never included; after a move, invite readers again for new links.',
+      properties: {
+        readers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              readerId: { type: 'string' },
+              readerName: { type: 'string', nullable: true },
+              status: { type: 'string', enum: ['active', 'revoked'] },
+              createdAt: { type: 'string', format: 'date-time' },
+              updatedAt: { type: 'string', format: 'date-time' },
+            },
+          },
+        },
+      },
+    },
     blockedUsers: { type: 'array', items: { type: 'object' } },
     friendConnections: { type: 'array', items: { type: 'object' } },
     agentKeys: {
