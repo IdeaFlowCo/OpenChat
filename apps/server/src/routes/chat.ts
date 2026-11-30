@@ -34,7 +34,7 @@ import { dispatchMessageEvent } from '../services/webhookDispatch.js';
 import { embedAndStoreMessage, semanticSearchMessages, embeddingsEnabled } from '../services/embeddings.js';
 import { maybeTranscribeMessage } from '../services/transcribeVoice.js';
 import { isSingleEmoji, parseEmojiSize } from '../services/emojiMessage.js';
-import { answerManagedGroupChange } from '../services/unlinkedGroupActions.js';
+import { answerManagedGroupChange, unlinkedGroupActionsEnabled } from '../services/unlinkedGroupActions.js';
 import { CONVERSATIONS_QUERY, UNREAD_TOTAL_QUERY } from '../queries/chatUnread.js';
 import { DirectConversationNotAllowedError, ensureDirectConversation } from '../services/directConversation.js';
 import { classifyContactDiscoveryQuery } from '../privacy/contactDiscovery.js';
@@ -468,7 +468,7 @@ router.patch('/conversations/:id', requireAuth, async (req: Request, res: Respon
       return;
     }
     // A managed chat's name is the Unlinked group's: forward the rename (switch on) or refuse.
-    if (hasTitle && check.records[0].get('managedGroupId')) { if (hasQuickEmoji) { res.status(400).json({ error: 'Change the name and the emoji separately' }); return; } await answerManagedGroupChange(session, res, { groupId: check.records[0].get('managedGroupId'), action: 'rename', actorUserId: userId, name: (title as string).trim().slice(0, 100) }); return; }
+    if (hasTitle && check.records[0].get('managedGroupId')) { if (hasQuickEmoji && unlinkedGroupActionsEnabled()) { res.status(400).json({ error: 'Change the name and the emoji separately' }); return; } await answerManagedGroupChange(session, res, { groupId: check.records[0].get('managedGroupId'), action: 'rename', actorUserId: userId, name: (title as string).trim().slice(0, 100) }); return; }
     const role = check.records[0].get('role');
     if (hasTitle && role !== 'owner') {
       res.status(403).json({ error: 'Only the group owner can rename' });
@@ -532,7 +532,7 @@ router.post('/conversations/:id/participants', requireAuth, async (req: Request,
       return;
     }
     // Adding to a managed chat is an Unlinked invitation the person accepts (switch on), or refused.
-    if (check.records[0].get('managedGroupId')) { await answerManagedGroupChange(session, res, { groupId: check.records[0].get('managedGroupId'), action: 'invite', actorUserId: userId, targetUserId: targetId }); return; }
+    if (check.records[0].get('managedGroupId')) { await answerManagedGroupChange(session, res, { groupId: check.records[0].get('managedGroupId'), action: 'invite', actorUserId: userId, actorIsOwner: check.records[0].get('role') === 'owner', targetUserId: targetId }); return; }
     const role = check.records[0].get('role');
     const type = check.records[0].get('type');
     if (type !== 'group') {
@@ -632,7 +632,7 @@ router.delete('/conversations/:id/participants/:userId', requireAuth, async (req
     }
     const type = callerCheck.records[0].get('type');
     // Leaving or removing someone in a managed chat is done on Unlinked (switch on), or refused.
-    if (callerCheck.records[0].get('managedGroupId')) { await answerManagedGroupChange(session, res, { groupId: callerCheck.records[0].get('managedGroupId'), action: callerId === targetId ? 'leave' : 'remove', actorUserId: callerId, ...(callerId === targetId ? {} : { targetUserId: targetId }), fallbackError: 'Leave or manage membership in the Unlinked group' }); return; }
+    if (callerCheck.records[0].get('managedGroupId')) { await answerManagedGroupChange(session, res, { groupId: callerCheck.records[0].get('managedGroupId'), action: callerId === targetId ? 'leave' : 'remove', actorUserId: callerId, actorIsOwner: callerCheck.records[0].get('role') === 'owner', ...(callerId === targetId ? {} : { targetUserId: targetId }), fallbackError: 'Leave or manage membership in the Unlinked group' }); return; }
     const callerRole = callerCheck.records[0].get('role');
     if (type !== 'group') {
       res.status(400).json({ error: 'Cannot remove participants from a direct conversation' });
