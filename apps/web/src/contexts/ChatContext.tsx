@@ -40,8 +40,9 @@ interface ChatContextValue {
   setActiveConversation: (id: string | null) => void;
   createConversation: (participantIds: string[], title?: string, type?: 'direct' | 'group') => Promise<Conversation>;
   loadConversations: () => Promise<void>;
-  renameConversation: (id: string, title: string) => Promise<void>;
-  addParticipant: (conversationId: string, userId: string) => Promise<void>;
+  /** Resolves to Unlinked's message when the chat's group lives on Unlinked (the change is made there, then synced). */
+  renameConversation: (id: string, title: string) => Promise<string | void>;
+  addParticipant: (conversationId: string, userId: string) => Promise<string | void>;
   removeParticipant: (conversationId: string, userId: string) => Promise<void>;
   setConversationMute: (conversationId: string, mutedUntil: Date | 'always' | null) => Promise<void>;
   blockUser: (userId: string) => Promise<void>;
@@ -776,13 +777,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // Rename group
   const renameConversation = useCallback(async (id: string, title: string) => {
-    const updated = await api.updateConversation(id, { title });
+    const updated = await api.updateConversation(id, { title }) as Conversation & { managedBy?: string; message?: string };
+    // An Unlinked group's chat is renamed on Unlinked; the new name arrives with the next sync.
+    if (updated?.managedBy === 'unlinked') return updated.message;
     setConversations(prev => prev.map(c => (c.id === id ? { ...c, ...updated } : c)));
   }, []);
 
   // Add member to group
   const addParticipant = useCallback(async (conversationId: string, userId: string) => {
-    const updated = await api.addParticipant(conversationId, userId);
+    const updated = await api.addParticipant(conversationId, userId) as Conversation & { managedBy?: string; message?: string };
+    // An Unlinked group sends an invitation instead; the person appears after accepting.
+    if (updated?.managedBy === 'unlinked') return updated.message;
     setConversations(prev => prev.map(c => (c.id === conversationId ? { ...c, ...updated } : c)));
   }, []);
 

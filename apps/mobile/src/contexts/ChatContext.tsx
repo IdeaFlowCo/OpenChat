@@ -111,8 +111,9 @@ interface ChatContextValue {
     participantIds: string[],
     opts?: { title?: string; type?: 'direct' | 'group' }
   ) => Promise<Conversation>;
-  renameConversation: (conversationId: string, title: string) => Promise<void>;
-  addParticipant: (conversationId: string, userId: string) => Promise<void>;
+  /** Resolves to Unlinked's message when the chat's group lives on Unlinked (the change is made there, then synced). */
+  renameConversation: (conversationId: string, title: string) => Promise<string | void>;
+  addParticipant: (conversationId: string, userId: string) => Promise<string | void>;
   removeParticipant: (conversationId: string, userId: string) => Promise<void>;
 
   // Active conversation (open thread)
@@ -1441,12 +1442,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const renameConversation = useCallback(async (conversationId: string, title: string) => {
-    const updated = await api.renameConversation(conversationId, title);
+    const updated = await api.renameConversation(conversationId, title) as typeof conversations[number] & { managedBy?: string; message?: string };
+    // An Unlinked group's chat is renamed on Unlinked; the new name arrives with the next sync.
+    if (updated?.managedBy === 'unlinked') return updated.message;
     setConversations(prev => prev.map(c => c.id === conversationId ? { ...c, ...updated } : c));
   }, []);
 
   const addParticipant = useCallback(async (conversationId: string, userId: string) => {
-    const updated = await api.addParticipant(conversationId, userId);
+    const updated = await api.addParticipant(conversationId, userId) as typeof conversations[number] & { managedBy?: string; message?: string };
+    // An Unlinked group sends an invitation instead; the person appears after accepting.
+    if (updated?.managedBy === 'unlinked') return updated.message;
     setConversations(prev => prev.map(c => c.id === conversationId ? { ...c, ...updated } : c));
   }, []);
 
