@@ -52,6 +52,13 @@ absent (404) in OpenChat too.
 Set `OPENCHAT_PUBLIC_ORIGIN` to change the origin used in feed links (default
 `https://chat.ideaflow.app`).
 
+## Export
+
+**Account export** (`GET /api/auth/export`) includes each Stream entry's
+`feed`, `feedSharedAt` and `tags`, and `updatesFeed.readers`: the readers you
+invited with their status. It never includes reader keys or key hashes, so a
+private RSS link never outlives the server that issued it.
+
 ## Not yet
 
 WebSub push, ActivityPub federation, and reader-side topic subscriptions or

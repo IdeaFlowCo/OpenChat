@@ -731,7 +731,7 @@ router.get('/export', requireAuth, requireDirectSession, async (req: Request, re
         WHERE ($since IS NULL OR t.createdAt >= datetime($since))
           AND (t.lane IS NULL OR t.lane <> 'context')
         WITH t ORDER BY t.createdAt ASC
-        RETURN collect(t { .id, .text, .kind, .status, .createdAt, .updatedAt }) AS thoughts
+        RETURN collect(t { .id, .text, .kind, .status, .createdAt, .updatedAt, .feed, .feedSharedAt, tags: coalesce(t.tags, []) }) AS thoughts
       }
       CALL {
         WITH u
@@ -745,6 +745,17 @@ router.get('/export', requireAuth, requireDirectSession, async (req: Request, re
         WITH u
         OPTIONAL MATCH (u)-[:BLOCKED]->(blocked:User)
         RETURN collect(blocked { .id, .name }) AS blockedUsers
+      }
+      CALL {
+        // Updates-feed readers the owner invited: who and whether active.
+        // Never the key hash: old private links must not outlive the old host.
+        WITH u
+        OPTIONAL MATCH (u)-[g:FEED_READER]->(reader:User)
+        WITH g, reader ORDER BY g.createdAt ASC
+        RETURN collect(CASE WHEN g IS NULL THEN null ELSE {
+          readerId: reader.id, readerName: reader.name, status: g.status,
+          createdAt: toString(g.createdAt), updatedAt: toString(g.updatedAt)
+        } END) AS feedReaders
       }
       CALL {
         WITH u
@@ -854,6 +865,7 @@ router.get('/export', requireAuth, requireDirectSession, async (req: Request, re
       messages,
       thoughts,
       blockedUsers,
+      feedReaders,
       friendConnections,
       agentKeys,
       secretaryAnswers,
@@ -907,6 +919,7 @@ router.get('/export', requireAuth, requireDirectSession, async (req: Request, re
       messages,
       thoughts: (toJS(record.get('thoughts')) as unknown[]).filter(Boolean),
       blockedUsers: (toJS(record.get('blockedUsers')) as unknown[]).filter(Boolean),
+      updatesFeed: { readers: ((toJS(record.get('feedReaders')) as unknown[] | undefined) ?? []).filter(Boolean) },
       friendConnections: ((toJS(record.get('friendConnections')) as unknown[] | undefined) ?? []).filter(Boolean),
       agentKeys: (toJS(record.get('agentKeys')) as unknown[]).filter(Boolean),
       secretary: {
