@@ -8,8 +8,11 @@ import jwt from 'jsonwebtoken';
 import neo4j, { type Driver } from 'neo4j-driver';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ driver: null as Driver | null }));
+const fixture = vi.hoisted(() => ({ driver: null as Driver | null, push: vi.fn(), event: vi.fn() }));
 vi.mock('../src/db.js', () => ({ getDriver: () => fixture.driver }));
+// Publishing and reading updates must never notify anyone: no push, no socket event.
+vi.mock('../src/services/push.js', () => ({ sendPushToUser: fixture.push, sendPushToUsers: fixture.push }));
+vi.mock('../src/services/conversationEvents.js', () => ({ publishConversationEvent: fixture.event }));
 
 import { feedsRouter, updatesRouter } from '../src/routes/updates.js';
 
@@ -67,10 +70,12 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     );
     return `${prefix}-${id}`;
   }
+  // Graph-wide, on the disposable database: no message of any kind may appear.
   async function messageCount() {
-    const result = await run(`MATCH (m:Message) WHERE m.senderId STARTS WITH $prefix OR m.conversationId STARTS WITH $prefix RETURN count(m) AS n`, { prefix });
+    const result = await run(`MATCH (m:Message) RETURN count(m) AS n`);
     return result.records[0].get('n').toNumber();
   }
+  let messagesBefore = 0;
 
   beforeAll(async () => {
     vi.stubEnv('JWT_SECRET', secret);
@@ -82,6 +87,7 @@ integration('updates feed: public RSS, private readers, revocation', () => {
       { id: stranger, name: 'Stranger' }, { id: blocked, name: 'Blocked' },
     ] });
     await run(`MATCH (a:User {id: $author}), (b:User {id: $blocked}) CREATE (a)-[:BLOCKED]->(b)`, { author, blocked });
+    messagesBefore = await messageCount();
     const app = express();
     app.use(express.json());
     app.use('/api/updates', updatesRouter);
@@ -122,7 +128,11 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     const viaClients = await clients(`/api/feeds/${author}.xml`);
     if (viaClients) expect(viaClients).toEqual(['Back from the coast', 'Shipped the v2 launch']);
     if (RSS_PYTHON) expect(await clients(`/api/feeds/${author}.xml?topic=professional`)).toEqual(['Shipped the v2 launch']);
-    expect((await rss(`/api/feeds/${prefix}-nobody.xml`)).code).toBe(404);
+    // A real person with nothing public is indistinguishable from nobody.
+    const nobody = await rss(`/api/feeds/${prefix}-nobody.xml`);
+    const quiet = await rss(`/api/feeds/${stranger}.xml`);
+    expect(nobody.code).toBe(404);
+    expect(quiet).toEqual(nobody);
     expect((await rss(`/api/feeds/${author}.xml?topic=bad%20topic`)).code).toBe(404);
   });
 
@@ -179,6 +189,8 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     // Unsharing removes an update from every feed; nothing was ever messaged.
     await api(`/api/updates/thoughts/${moving}`, author, 'PUT', { feed: null });
     expect(titles((await rss(privatePath(bob, keyB))).xml)).toEqual(['Private: offer accepted']);
-    expect(await messageCount()).toBe(0);
+    expect(await messageCount()).toBe(messagesBefore);
+    expect(fixture.push).not.toHaveBeenCalled();
+    expect(fixture.event).not.toHaveBeenCalled();
   });
 });

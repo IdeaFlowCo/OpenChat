@@ -354,6 +354,8 @@ router.get('/conversation/:conversationId', requireAuth, async (req: Request, re
         sourceConversationId: CASE WHEN EXISTS { MATCH (:User {id: $userId})-[:PARTICIPATES_IN]->(:Conversation {id: m.conversationId}) } THEN m.conversationId ELSE null END,
         pinnedBy: p.pinnedBy,
         pinnedAt: p.pinnedAt,
+        // Share state is the author's own setting; never shown to others.
+        feed: CASE WHEN t.userId = $userId THEN t.feed ELSE null END,
         pinned: true,
         collapsed: ${collapsedExpr()}
       } AS thought
@@ -398,6 +400,7 @@ router.get('/conversation/:conversationId', requireAuth, async (req: Request, re
         sourceConversationId: CASE WHEN EXISTS { MATCH (:User {id: $userId})-[:PARTICIPATES_IN]->(:Conversation {id: m.conversationId}) } THEN m.conversationId ELSE null END,
         authorId: t.userId,
         authorName: author.name,
+        feed: CASE WHEN t.userId = $userId THEN t.feed ELSE null END,
         pinned: false,
         collapsed: ${collapsedExpr()}
       } AS thought
@@ -776,7 +779,7 @@ router.patch('/:id', requireAuth, async (req: Request, res: Response) => {
           t.kind      = CASE WHEN $kind   IS NOT NULL THEN $kind   ELSE t.kind   END,
           t.status    = CASE WHEN $status IS NOT NULL THEN $status ELSE t.status END,
           t.updatedAt = datetime($now)
-      RETURN t { .id, .text, .kind, .status, .createdAt, .updatedAt, .captureMethod, tags: coalesce(t.tags, []) } AS thought
+      RETURN t { .id, .text, .kind, .status, .createdAt, .updatedAt, .captureMethod, .feed, tags: coalesce(t.tags, []) } AS thought
       `,
       {
         userId,

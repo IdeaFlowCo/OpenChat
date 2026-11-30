@@ -66,6 +66,12 @@ export function AddEditThoughtScreen() {
   const [kind, setKind] = useState<ThoughtKind>(existing?.kind ?? 'observation');
   const [status, setStatus] = useState<ThoughtStatus>(existing?.status ?? 'none');
   const [feed, setFeed] = useState<UpdatesFeed>(existing?.feed ?? null);
+  // Lists that don't report share state leave `feed` undefined: then any
+  // explicit choice is sent rather than compared against a guessed default.
+  const [feedTouched, setFeedTouched] = useState(false);
+  // If create succeeded but sharing failed, a retry updates that entry
+  // instead of creating a duplicate.
+  const createdId = useRef<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
   const inputRef = useRef<TextInput>(null);
@@ -89,14 +95,18 @@ export function AddEditThoughtScreen() {
 
     setSaving(true);
     try {
-      let id = existing?.id;
-      if (isEdit && existing) {
-        await updateThought(existing.id, { text: trimmed, kind, status });
+      const id = existing?.id ?? createdId.current;
+      if (id) {
+        await updateThought(id, { text: trimmed, kind, status });
       } else {
-        id = (await createThought({ text: trimmed, kind, status }))?.id;
+        createdId.current = (await createThought({ text: trimmed, kind, status }))?.id;
       }
-      if (id && feed !== (existing?.feed ?? null)) {
-        await api.shareThoughtToUpdates(id, feed);
+      const target = id ?? createdId.current;
+      // undefined = this list didn't report share state; only an explicit choice is sent.
+      const known = existing ? existing.feed : null;
+      const shouldShare = known === undefined ? feedTouched : feed !== known;
+      if (target && shouldShare) {
+        await api.shareThoughtToUpdates(target, feed);
       }
       navigation.goBack();
     } catch (e) {
@@ -104,7 +114,7 @@ export function AddEditThoughtScreen() {
     } finally {
       setSaving(false);
     }
-  }, [text, kind, status, feed, isEdit, existing, navigation]);
+  }, [text, kind, status, feed, feedTouched, existing, navigation]);
 
   const handleCancel = useCallback(() => {
     navigation.goBack();
@@ -212,7 +222,7 @@ export function AddEditThoughtScreen() {
                 key={f.label}
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
-                onPress={() => setFeed(f.value)}
+                onPress={() => { setFeed(f.value); setFeedTouched(true); }}
                 style={[
                   styles.pill,
                   { backgroundColor: selected ? c.primary + '22' : c.surface, borderColor: selected ? c.primary : c.border },

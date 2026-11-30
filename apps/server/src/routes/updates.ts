@@ -125,7 +125,9 @@ feedsRouter.get('/:file', async (req: Request, res: Response) => {
   try {
     const topic = normalizeTopic(req.query.topic);
     const { author, updates } = await listUpdates({ authorId, viewerId: null, topic });
-    if (!author) { notFound(res); return; }
+    // No public updates looks exactly like no such person, so the public
+    // feed cannot be used to enumerate accounts or reveal names.
+    if (!author || updates.length === 0) { notFound(res); return; }
     const name = author.name?.trim() || 'OpenChat';
     sendRss(res, renderRss({
       title: `${name}${topic ? ` · ${topic}` : ''} updates`,
