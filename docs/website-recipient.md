@@ -4,6 +4,14 @@ From Chats, open **New message** and enter a website or page in **To**. The
 draft stays on the device until you choose an action. Paste in an existing
 message composer keeps its ordinary behavior.
 
+A typed name with dots stays a people search unless it looks like a website:
+anything starting with `https://`, anything with a path, query or fragment
+(`brand.airline/baggage`), or a bare domain whose last label is a country code,
+a common or reserved top-level domain (`.com`, `.org`, `.io`, `.ai`, `.dev`,
+`.test`, …) or a punycode TLD. An initial plus a country code (`j.li`) stays a
+person. Newer top-level domains typed bare (`brand.airline`) need `https://` or
+a path.
+
 **Ask my agent** retrieves the public HTTPS page using an anonymous GET.
 The OpenChat Agent answers privately in the draft with a source URL and
 a supporting passage. When the page is unavailable or the excerpt is
@@ -12,7 +20,9 @@ carries no question, account data, or chat history. The model receives the
 question and excerpt with no tools. It can answer or report insufficient
 evidence.
 
-**Find official representative** checks the domain’s designation. OpenChat
+**Find official representative** checks the domain’s designation. When
+there is no verified representative, the draft says no message was sent to
+the site and offers **Ask my agent privately**. Otherwise OpenChat
 shows the recipient, verified domain, delegated host when applicable, and
 the exact message. **Send to [domain]** rechecks the designation and sends
 through the normal OpenChat direct conversation. Separate pages can use the

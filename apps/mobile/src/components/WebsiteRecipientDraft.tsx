@@ -95,7 +95,7 @@ export function WebsiteRecipientDraft({ domain, url, onSent }: { domain: string;
       {review?.status === 'unverified' && (
         <View style={styles.content}>
           <Text accessibilityRole="alert" style={[type.body, { color: r.textSecondary }]}>
-            No verified OpenChat representative is available for this website. Nothing was sent to the site. You can still ask your agent privately.
+            No verified OpenChat representative is available for this website. No message was sent to the site. You can still ask your agent privately.
           </Text>
           <Button label="Ask my agent privately" disabled={!ready} onPress={() => void ask()} />
         </View>
