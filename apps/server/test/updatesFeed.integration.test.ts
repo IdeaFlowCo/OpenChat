@@ -187,6 +187,19 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     expect((await rss(privatePath(alice, keyA))).code).toBe(404);
     expect(titles((await rss(privatePath(alice, keyA2))).xml)).toEqual(['Private: moving in March', 'Private: offer accepted']);
 
+    // An entry that was never shared appears on no read path: public RSS,
+    // OpenChat for a stranger or an invited reader, or private RSS.
+    const never = 'Private musing, never shared';
+    for (const body of [
+      (await rss(`/api/feeds/${author}.xml`)).xml,
+      (await rss(privatePath(bob, keyB))).xml,
+      (await rss(privatePath(alice, keyA2))).xml,
+      JSON.stringify((await api(`/api/updates/${author}`, stranger)).body),
+      JSON.stringify((await api(`/api/updates/${author}`, bob)).body),
+    ]) {
+      expect(body).not.toContain(never);
+    }
+
     // Unsharing removes an update from every feed; nothing was ever messaged.
     await api(`/api/updates/thoughts/${moving}`, author, 'PUT', { feed: null });
     expect(titles((await rss(privatePath(bob, keyB))).xml)).toEqual(['Private: offer accepted']);
