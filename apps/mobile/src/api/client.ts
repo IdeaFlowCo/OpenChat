@@ -823,6 +823,21 @@ export interface AutoResponseRuleInput { enabled?: boolean; whenAway: boolean; f
 export interface AutoResponseRule extends Required<AutoResponseRuleInput> { id: string; createdAt: string; updatedAt: string }
 export interface AutoResponseDraft { id: string; conversationId: string; sourceMessageId: string; ruleId: string; text: string; action: 'reply' | 'agent'; senderName: string; sourceText: string; createdAt: string; expiresAt: string }
 
+export interface FeedUpdate {
+  id: string;
+  text: string;
+  tags: string[];
+  feed: 'public' | 'private';
+  sharedAt: string;
+}
+
+export interface FeedReader {
+  readerId: string;
+  name: string | null;
+  status: 'active' | 'revoked';
+  updatedAt: string;
+}
+
 export interface Thought {
   id: string;
   text: string;
@@ -838,6 +853,8 @@ export interface Thought {
   sourceMessageId?: string | null;
   /** Private chat association; does not imply provenance or sharing. */
   scopeConversationId?: string | null;
+  /** Shared to the owner's updates feed: anyone ('public') or invited readers ('private'). */
+  feed?: 'public' | 'private' | null;
   /** Provenance: the accessible source chat, if any. */
   sourceConversationId?: string | null;
   sourceConversationName?: string | null;
@@ -1206,6 +1223,17 @@ export const api = {
     request<{ messages: Message[]; hasMore: boolean }>(
       `/api/chat/conversations/${conversationId}/messages?before=${encodeURIComponent(before)}&limit=${limit}`
     ),
+  // Updates feed (pod phase 3): share Thoughts, read a person's updates, manage private readers.
+  shareThoughtToUpdates: (thoughtId: string, feed: 'public' | 'private' | null) =>
+    request<{ id: string; feed: 'public' | 'private' | null }>(`/api/updates/thoughts/${encodeURIComponent(thoughtId)}`, { method: 'PUT', body: JSON.stringify({ feed }) }),
+  getUpdates: (userId: string, topic?: string) =>
+    request<{ author: { id: string; name: string | null }; updates: FeedUpdate[]; publicFeedUrl: string }>(`/api/updates/${encodeURIComponent(userId)}${topic ? `?topic=${encodeURIComponent(topic)}` : ''}`),
+  listUpdateReaders: () =>
+    request<{ readers: FeedReader[]; publicFeedUrl: string }>('/api/updates/readers'),
+  inviteUpdateReader: (readerId: string) =>
+    request<{ readerId: string; privateFeedUrl: string }>('/api/updates/readers', { method: 'POST', body: JSON.stringify({ readerId }) }),
+  revokeUpdateReader: (readerId: string) =>
+    request<void>(`/api/updates/readers/${encodeURIComponent(readerId)}`, { method: 'DELETE' }),
   askAboutWebsite: (input: { url: string | null; question: string; excerpt?: string }) =>
     request<WebsiteAnswer>('/api/chat/website-recipient/ask', { method: 'POST', body: JSON.stringify(input), expireAuthOnForbidden: false }),
   reviewWebsiteMessage: (input: { url: string; question: string }) =>

@@ -35,6 +35,7 @@ import pushRoutes from './routes/push.js';
 import legalRoutes from './routes/legal.js';
 import aiRoutes from './routes/ai.js';
 import thoughtsRoutes from './routes/thoughts.js';
+import { feedsRouter, updatesRouter } from './routes/updates.js';
 import contextRoutes from './routes/context.js';
 import agentKeysRoutes from './routes/agentKeys.js';
 import { handleIdeaflowConnector, connectorOperationGuard } from './routes/ideaflowConnector.js';
@@ -487,6 +488,10 @@ app.use('/api/client-logs', clientLogsRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/thoughts', thoughtsRoutes);
+// Updates feed (pod phase 3): signed-in reads/writes and public/capability RSS.
+app.use('/api/updates', updatesRouter);
+// Under /api because the production proxy forwards /api/* (docs/chat-domain-rollout.md).
+app.use('/api/feeds', feedsRouter);
 app.use('/api/agent-keys', agentKeysRoutes);
 app.use('/api/webhooks', webhooksRoutes);
 app.use('/api/feedback', feedbackRoutes);
