@@ -9,7 +9,8 @@ anything starting with `https://`, anything with a path, query or fragment
 (`brand.airline/baggage`), or a bare domain whose last label is a country code,
 a common or reserved top-level domain (`.com`, `.org`, `.io`, `.ai`, `.dev`,
 `.test`, …) or a punycode TLD. An initial plus a country code (`j.li`) stays a
-person. Newer top-level domains typed bare (`brand.airline`) need `https://` or
+person, except on short-link codes such as `t.co`. A full name ending in a real
+country code (`john.li`) opens the website draft. Newer top-level domains typed bare (`brand.airline`) need `https://` or
 a path.
 
 **Ask my agent** retrieves the public HTTPS page using an anonymous GET.

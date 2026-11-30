@@ -24,13 +24,17 @@ const countryTlds = new Set((
   'ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw'
 ).split(' '));
 
+const shortLinkTlds = new Set(['co', 'me', 'tv', 'ly', 'gg', 'fm']);
+
 export function looksLikeBareDomain(authority: string) {
   if (!domainPattern.test(authority)) return false;
   const labels = authority.toLowerCase().split('.');
   const tld = labels[labels.length - 1];
   if (tld.startsWith('xn--') || commonTlds.has(tld)) return true;
-  // "j.li", "a.xu": an initial plus a short ending is a person, not a site.
-  return countryTlds.has(tld) && !(labels.length === 2 && labels[0].length === 1);
+  // "j.li": an initial plus a country code is a person, except on the country
+  // codes widely used for short links (t.co, g.co, x.me).
+  const initial = labels.length === 2 && labels[0].length === 1 && !shortLinkTlds.has(tld);
+  return countryTlds.has(tld) && !initial;
 }
 
 export function websiteDraft(input: string) {
