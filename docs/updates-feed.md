@@ -44,7 +44,11 @@ Public RSS 2.0 (under `/api` because the production proxy forwards `/api/*`):
 - `GET /api/feeds/:userId.xml[?topic=]`
 - `GET /api/feeds/:userId/private.xml?reader=<userId>&key=<capability>`
 
-Every refused feed request is the same 404. Feeds never echo a capability.
+Every refused feed request is the same 404, and so is a public feed (or a
+topic) with nothing shared yet, so a feed cannot be used to discover accounts
+or names; some RSS readers may pause polling until the first update. Feeds
+never echo a capability. A block in either direction makes the author look
+absent (404) in OpenChat too.
 Set `OPENCHAT_PUBLIC_ORIGIN` to change the origin used in feed links (default
 `https://chat.ideaflow.app`).
 

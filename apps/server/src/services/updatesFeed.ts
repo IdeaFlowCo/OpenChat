@@ -126,9 +126,10 @@ export async function listUpdates(input: {
        WHERE NOT blocked AND t.feed IS NOT NULL
          AND ((t.feed = 'public' AND NOT $onlyPrivate) OR (t.feed = 'private' AND (self OR reader)))
          AND ($topic IS NULL OR $topic IN [tag IN coalesce(t.tags, []) | toLower(tag)])
-       WITH author, t ORDER BY coalesce(t.feedSharedAt, t.createdAt) DESC
-       WITH author, collect(t { .id, .text, .feed, .feedSharedAt, .createdAt, tags: coalesce(t.tags, []) })[0..$limit] AS updates
-       RETURN author { .id, .name } AS author, updates`,
+       WITH author, blocked, t ORDER BY coalesce(t.feedSharedAt, t.createdAt) DESC
+       WITH author, blocked, collect(t { .id, .text, .feed, .feedSharedAt, .createdAt, tags: coalesce(t.tags, []) })[0..$limit] AS updates
+       // A block in either direction makes the author look absent.
+       RETURN CASE WHEN blocked THEN null ELSE author { .id, .name } END AS author, updates`,
       {
         authorId: input.authorId,
         viewerId: input.viewerId ?? '',
@@ -140,7 +141,8 @@ export async function listUpdates(input: {
     );
     const record = result.records[0];
     if (!record) return { author: null, updates: [] };
-    const author = record.get('author') as { id: string; name?: string | null };
+    const author = record.get('author') as { id: string; name?: string | null } | null;
+    if (!author) return { author: null, updates: [] };
     return {
       author: { id: author.id, name: author.name ?? null },
       updates: (record.get('updates') as Record<string, unknown>[]).map(toUpdate),

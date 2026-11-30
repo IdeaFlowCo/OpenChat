@@ -58,6 +58,7 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     const { stdout } = await execFileAsync(RSS_PYTHON, ['-I', RSS_CLIENTS, `${base}${path}`], { encoding: 'utf8' });
     const out = JSON.parse(stdout);
     expect(out.status).toBe(200);
+    if (!out.feedparser) throw new Error(`feedparser is not importable by ${RSS_PYTHON}; install feedparser==6.0.11 for it`);
     const fromFeedparser = out.feedparser.map((i: { title: string }) => i.title).sort();
     const fromEtree = out.etree.map((i: { title: string }) => i.title).sort();
     expect(fromFeedparser).toEqual(fromEtree);
@@ -144,7 +145,7 @@ integration('updates feed: public RSS, private readers, revocation', () => {
     const before = await api(`/api/updates/${author}`, stranger);
     expect(before.code).toBe(200);
     expect(before.body.updates.map((u: { text: string }) => u.text)).not.toContain('Private: offer accepted');
-    expect((await api(`/api/updates/${author}`, blocked)).body.updates).toEqual([]);
+    expect((await api(`/api/updates/${author}`, blocked)).code).toBe(404);
     expect((await api(`/api/updates/${author}`, author)).body.updates.map((u: { text: string }) => u.text)).toContain('Private: offer accepted');
 
     const inviteA = await api('/api/updates/readers', author, 'POST', { readerId: alice });
