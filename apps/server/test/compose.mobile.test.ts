@@ -122,7 +122,7 @@ it('keeps a typed dotted personal name as a people search; bare domains and URLs
   await act(async () => { root = create(React.createElement(NewConversationScreen)); });
   const input = (label: string) => root!.root.findAllByType('TextInput').find(n => n.props.accessibilityLabel === label);
   const websiteOpen = () => !!input('Question about this website');
-  for (const name of ['j.smith', 'ann.lee', 'j.li', 'john.wu', 'a.xu', 'j.smith:8080']) {
+  for (const name of ['j.smith', 'ann.lee', 'j.li', 'j.ng', 'john.wu', 'a.xu', 'j.smith:8080']) {
     await act(async () => input('To')!.props.onChangeText(name));
     expect(websiteOpen()).toBe(false);
   }
@@ -131,7 +131,7 @@ it('keeps a typed dotted personal name as a people search; bare domains and URLs
   await act(async () => input('To')!.props.onChangeText('john.wu'));
   await act(async () => vi.advanceTimersByTime(350));
   expect(mocks.getContacts).toHaveBeenCalled();
-  for (const site of ['airline.test', 'united.com', 'bbc.co.uk', 'x.com', 'example.co', 'xn--80ak6aa92e.xn--p1ai', 'https://j.smith', 'brand.airline/baggage', 'j.smith?x']) {
+  for (const site of ['airline.test', 'united.com', 'bbc.co.uk', 'x.com', 't.co', 'g.co', 'example.co', 'xn--80ak6aa92e.xn--p1ai', 'https://j.smith', 'brand.airline/baggage', 'j.smith?x']) {
     await act(async () => input('To')!.props.onChangeText(site));
     expect(websiteOpen()).toBe(true);
   }
