@@ -96,6 +96,21 @@ describe('REST send: connector idempotency, Vision provenance and mentions', () 
     expect(merge.params.provenanceService).toBe('vision');
   });
 
+  it('a Vision note sent as the owner keeps provenance only in the owner-only node', async () => {
+    const base = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
+      if (query.includes('AS policy')) return { records: [record({ policy: 'me' })] };
+      if (query.includes('AS entitled')) return { records: [record({ entitled: true })] };
+      return base(query, params);
+    });
+    const sent = await connectorSend({ content: 'From my note, as me', clientRequestId: 'receipt-me', provenance });
+    expect(sent.status).toBe(201);
+    expect(sent.body.id).toMatch(/^[A-Za-z0-9_-]{21}$/);
+    const merge = queries.find(q => q.query.includes('MessageProvenance'))!;
+    expect(merge.params).toMatchObject({ sendAsMe: true, provenanceService: 'vision', sentByKind: null });
+    expect(merge.query).toContain('m.provenanceService = CASE WHEN $sendAsMe THEN null ELSE $provenanceService END');
+  });
+
   it.each([
     [{ ...provenance, service: 'email' }], [{ ...provenance, extra: 1 }], [{ ...provenance, noteId: '' }],
     [{ ...provenance, noteRevision: -1 }], ['vision'], [{ ...provenance, ownerSubject: 'a\u0000b' }],

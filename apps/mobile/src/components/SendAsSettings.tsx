@@ -42,13 +42,13 @@ export function SendAsPolicyPicker({ title, policy, entitled, busy, error, onCha
         );
       })}
       {entitled === false && policy !== null && policy !== 'agent' && (
-        <Text style={{ color: c.danger }}>Premium has ended, so this sends as your agent until it is renewed.</Text>
+        <Text accessibilityLiveRegion="polite" style={{ color: c.danger }}>Premium has ended, so this sends as your agent until it is renewed.</Text>
       )}
-      {busy && <Text accessibilityLiveRegion="polite" style={{ color: c.textMetadata }}>Saving…</Text>}
+      <Text accessibilityLiveRegion="polite" style={{ color: c.textMetadata }}>{busy ? 'Saving…' : ''}</Text>
       {!!error && <Text accessibilityRole="alert" style={{ color: c.danger }}>{error}</Text>}
       {!!error && onRetry && (
         <TouchableOpacity accessibilityRole="button" onPress={onRetry} style={{ minHeight: 44, justifyContent: 'center' }}>
-          <Text style={{ color: c.primary }}>Retry</Text>
+          <Text style={{ color: c.primary }}>Reload settings</Text>
         </TouchableOpacity>
       )}
     </View>
