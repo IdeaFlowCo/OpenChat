@@ -34,6 +34,8 @@ export const PEOPLE_SUGGESTIONS_QUERY = `
     WHERE message.deletedAt IS NULL AND message.messageType = 'text'
       AND message.senderId IN [actor.id, person.id]
       AND message.sentByKind IS NULL
+      // Agent sends 'as me' look human to recipients but are not real contact.
+      AND NOT EXISTS { MATCH (:AgentSendAudit {messageId: message.id, action: 'send'}) }
       AND message.importedAt IS NULL
       AND NOT coalesce(message.viaAssistant, false) AND NOT coalesce(message.viaSecretary, false)
       AND NOT coalesce(message.viaProfileAgent, false) AND NOT coalesce(message.viaAutoResponse, false)

@@ -18,6 +18,7 @@
 import { Router, Request, Response } from 'express';
 import { securityEvent } from '../services/securityEvent.js';
 import crypto from 'node:crypto';
+import { hasSendAsEntitlement, isSendAsPolicy, listAgentActivity, policyNeedsEntitlement } from '../services/agentSendAs.js';
 import { nanoid } from 'nanoid';
 import { getDriver } from '../db.js';
 import { requireAuth, requireDirectSession } from '../middleware/auth.js';
@@ -171,7 +172,8 @@ router.get('/', requireAuth, requireDirectSession, async (req: Request, res: Res
     const result = await session.run(
       `MATCH (u:User {id: $userId})-[:OWNS_KEY]->(k:AgentKey)
        RETURN k { .id, .name, .keyPrefix, .scopes, .agentName, .agentVersion,
-                  .createdAt, .lastUsedAt, .expiresAt, .revokedAt }
+                  .createdAt, .lastUsedAt, .expiresAt, .revokedAt,
+                  sendAsPolicy: coalesce(k.sendAsPolicy, 'agent') }
               AS key
        ORDER BY k.createdAt DESC`,
       { userId }
@@ -181,6 +183,51 @@ router.get('/', requireAuth, requireDirectSession, async (req: Request, res: Res
   } finally {
     await session.close();
   }
+});
+
+// ── Send as agent / as me (services/agentSendAs) ────────────────────────────
+
+/** The owner's entitlement and the policy for connected apps (Ideaflow connector, delegations). */
+router.get('/send-as', requireAuth, requireDirectSession, async (req: Request, res: Response) => {
+  const userId = req.user!.userId;
+  const session = getDriver().session();
+  try {
+    const entitled = await hasSendAsEntitlement(session, userId);
+    const stored = await session.run(`MATCH (u:User {id: $userId}) RETURN u.connectedAppSendAsPolicy AS policy`, { userId });
+    const raw = stored.records[0]?.get('policy');
+    res.json({ entitled, connectedAppPolicy: isSendAsPolicy(raw) ? raw : 'agent' });
+  } finally {
+    await session.close();
+  }
+});
+
+router.put('/send-as', requireAuth, requireDirectSession, async (req: Request, res: Response) => {
+  const userId = req.user!.userId;
+  const { connectedAppPolicy } = req.body as { connectedAppPolicy?: unknown };
+  if (!isSendAsPolicy(connectedAppPolicy)) {
+    res.status(400).json({ error: "connectedAppPolicy must be 'agent', 'choose' or 'me'", code: 'invalid_send_as_policy' });
+    return;
+  }
+  const session = getDriver().session();
+  try {
+    const entitled = await hasSendAsEntitlement(session, userId);
+    if (policyNeedsEntitlement(connectedAppPolicy) && !entitled) {
+      res.status(402).json({ error: 'Letting an agent send as you is a premium feature.', code: 'send_as_me_requires_premium' });
+      return;
+    }
+    await session.run(`MATCH (u:User {id: $userId}) SET u.connectedAppSendAsPolicy = $policy`, { userId, policy: connectedAppPolicy });
+    securityEvent('agent_send_as_policy', 'success', { req, scope: 'connected_apps', policy: connectedAppPolicy });
+    res.json({ entitled, connectedAppPolicy });
+  } finally {
+    await session.close();
+  }
+});
+
+/** Owner-only: what your agents sent, including messages sent as you. */
+router.get('/activity', requireAuth, requireDirectSession, async (req: Request, res: Response) => {
+  const limit = Number.parseInt(String(req.query.limit ?? '50'), 10);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ activity: await listAgentActivity(req.user!.userId, Number.isFinite(limit) ? limit : 50) });
 });
 
 // ── GET /api/agent-keys/:id/reveal ───────────────────────────────────────────
@@ -256,10 +303,10 @@ router.get('/:id/reveal', requireAuth, requireDirectSession, async (req: Request
 router.patch('/:id', requireAuth, requireDirectSession, async (req: Request, res: Response) => {
   const userId = req.user!.userId;
   const { id } = req.params;
-  const { name, scopes } = req.body as { name?: string; scopes?: string[] };
+  const { name, scopes, sendAsPolicy } = req.body as { name?: string; scopes?: string[]; sendAsPolicy?: unknown };
 
-  if (name === undefined && scopes === undefined) {
-    res.status(400).json({ error: 'Provide name and/or scopes to update' });
+  if (name === undefined && scopes === undefined && sendAsPolicy === undefined) {
+    res.status(400).json({ error: 'Provide name, scopes and/or sendAsPolicy to update' });
     return;
   }
 
@@ -286,13 +333,27 @@ router.patch('/:id', requireAuth, requireDirectSession, async (req: Request, res
       params['scopes'] = scopes;
     }
 
+    if (sendAsPolicy !== undefined) {
+      if (!isSendAsPolicy(sendAsPolicy)) {
+        res.status(400).json({ error: "sendAsPolicy must be 'agent', 'choose' or 'me'", code: 'invalid_send_as_policy' });
+        return;
+      }
+      if (policyNeedsEntitlement(sendAsPolicy) && !await hasSendAsEntitlement(session, userId)) {
+        res.status(402).json({ error: 'Letting an agent send as you is a premium feature.', code: 'send_as_me_requires_premium' });
+        return;
+      }
+      setClauses.push('k.sendAsPolicy = $sendAsPolicy');
+      params['sendAsPolicy'] = sendAsPolicy;
+    }
+
     const result = await session.executeWrite(async (tx) => {
       await acquireContextAclLocks(tx, { userIds: [userId], agentKeyId: String(id) });
       return await tx.run(
         `MATCH (u:User {id: $userId})-[:OWNS_KEY]->(k:AgentKey {id: $id})
          WHERE k.revokedAt IS NULL
          SET ${setClauses.join(', ')}
-         RETURN k { .id, .name, .keyPrefix, .scopes, .createdAt, .expiresAt, .lastUsedAt, .revokedAt } AS key`,
+         RETURN k { .id, .name, .keyPrefix, .scopes, .createdAt, .expiresAt, .lastUsedAt, .revokedAt,
+                    sendAsPolicy: coalesce(k.sendAsPolicy, 'agent') } AS key`,
         params
       );
     });

@@ -16,7 +16,7 @@ vi.mock('../../mobile/src/contexts/ThemeContext', () => ({ useTheme: () => ({ sc
 vi.mock('../../mobile/src/components/AppIcon', () => ({ AppIcon: () => null }));
 vi.mock('../../mobile/src/api/client', () => ({
   OPENCHAT_URL: 'https://chat.globalbr.ai',
-  api: { listAgentKeys: async () => [{ id: 'existing', name: 'Hermes', keyPrefix: 'oc_short', scopes: ['read','write'], createdAt: new Date().toISOString() }], revealAgentKey: mocks.reveal, getContextAgentPreferences: async () => ({ enabled: false }), setContextAgentPreferences: mocks.setContext },
+  api: { listAgentKeys: async () => [{ id: 'existing', name: 'Hermes', keyPrefix: 'oc_short', scopes: ['read','write'], createdAt: new Date().toISOString() }], revealAgentKey: mocks.reveal, getContextAgentPreferences: async () => ({ enabled: false }), getSendAsSettings: async () => ({ entitled: false, connectedAppPolicy: 'agent' }), listAgentActivity: async () => ({ activity: [] }), setContextAgentPreferences: mocks.setContext },
 }));
 vi.mock('../../mobile/src/services/contextLane', () => ({ contextLaneManager: { addPost: mocks.addPost } }));
 import { AgentKeyDetailScreen } from '../../mobile/src/screens/AgentKeyDetailScreen';

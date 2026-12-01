@@ -41,12 +41,13 @@ describe('REST send: connector idempotency, Vision provenance and mentions', () 
     mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
       queries.push({ query, params });
       if (query.includes('blockedRelationship')) return { records: [record({ blockedRelationship: false })] };
+      if (query.includes('AS policy') || query.includes('AS entitled')) return { records: [] };
       if (query.includes('u.ideaflowIssuer AS issuer')) return { records: [record({ issuer: 'https://id.ideaflow.app/api/auth', subject: 'alice-sub' })] };
       if (query.includes('c.type AS convType')) return { records: [record({ convType })] };
       if (query.includes('p.name AS pname')) return { records: [record({ pid: 'bob', pname: 'Bob Stone' }), record({ pid: 'carol', pname: 'Carol' })] };
       if (query.includes('RETURN m.id AS id')) return { records: [record({ id: params.replyToId })] };
-      if (query.trim().startsWith('MATCH (m:Message {id: $id}) RETURN m { .* }')) {
-        const message = messages.get(params.id as string);
+      if (query.trim().startsWith('MATCH (m:Message) WHERE m.id IN $ids RETURN m { .* }')) {
+        const message = (params.ids as string[]).map(id => messages.get(id)).find(Boolean);
         return { records: message ? [record({ message })] : [] };
       }
       const existing = messages.get(params.id as string);
@@ -93,6 +94,21 @@ describe('REST send: connector idempotency, Vision provenance and mentions', () 
     const merge = queries.find(q => q.query.includes('MessageProvenance'))!;
     expect(JSON.parse(merge.params.provenanceJson as string)).toEqual(provenance);
     expect(merge.params.provenanceService).toBe('vision');
+  });
+
+  it('a Vision note sent as the owner keeps provenance only in the owner-only node', async () => {
+    const base = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
+      if (query.includes('AS policy')) return { records: [record({ policy: 'me' })] };
+      if (query.includes('AS entitled')) return { records: [record({ entitled: true })] };
+      return base(query, params);
+    });
+    const sent = await connectorSend({ content: 'From my note, as me', clientRequestId: 'receipt-me', provenance });
+    expect(sent.status).toBe(201);
+    expect(sent.body.id).toMatch(/^[A-Za-z0-9_-]{21}$/);
+    const merge = queries.find(q => q.query.includes('MessageProvenance'))!;
+    expect(merge.params).toMatchObject({ sendAsMe: true, provenanceService: 'vision', sentByKind: null });
+    expect(merge.query).toContain('m.provenanceService = CASE WHEN $sendAsMe THEN null ELSE $provenanceService END');
   });
 
   it.each([
