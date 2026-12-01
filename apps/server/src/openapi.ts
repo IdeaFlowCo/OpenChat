@@ -527,7 +527,7 @@ export const openapiSpec = {
         operationId: 'getMessageDeliveryEvidence',
         tags: ['Meta'],
         summary: 'Read delivery evidence for your account and a visible message',
-        description: 'Use the message ID returned by the send API. A stored message confirms server acceptance. Provider acceptance means at least one successful push enqueue for your account on that transport. Client delivery is a native OpenChat foreground or tap report for your account. Push and client evidence can be unavailable after expiry, eviction, restart, or replica changes.',
+        description: 'Use the message ID returned by the send API. A stored message confirms server acceptance. Provider acceptance means at least one successful push enqueue for your account on that transport. Client delivery is a opted-in native OpenChat foreground or tap report for your account. Push and client evidence can be unavailable after expiry, eviction, restart, or replica changes.',
         security: [{ directSession: [] }],
         parameters: [{ name: 'messageId', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' } }],
         responses: {
@@ -567,6 +567,7 @@ export const openapiSpec = {
           '401': errResp('Direct account credentials required'),
           '403': errResp('Direct OpenChat sign-in required'),
           '404': errResp('Delivery evidence unavailable'),
+          '429': errResp('Delivery evidence request limit reached'),
         },
       },
     },

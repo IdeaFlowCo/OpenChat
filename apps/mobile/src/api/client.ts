@@ -1,3 +1,4 @@
+import { getDeliveryReportsEnabled } from '../services/deliveryReportPreference';
 import type {Offer as BeeperWriteOffer} from '../services/beeper/writeProtocol.mjs';
 import { ApiError, errorFromResponse } from './errors';
 export { ApiError } from './errors';
@@ -1120,6 +1121,8 @@ export type VisionSaveRequest = {destination:'vision';kind:'excerpt'|'answer'|'s
 export type VisionSaveReview = {status:'ready';sourceRefs:VisionSaveRequest['sourceRefs'];sourceContents:string[]} | {status:'rejected'|'unavailable';reason:string};
 export const api = {
   reportPushDelivery: async (messageId: string, receipt: string, observation: 'native_foreground' | 'native_tap') => {
+    const user = await getUser();
+    if (!user || !await getDeliveryReportsEnabled(user.userId) || (await getUser())?.userId !== user.userId) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     try {

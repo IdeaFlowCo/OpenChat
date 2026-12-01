@@ -142,4 +142,32 @@ integration('OpenChat message delivery diagnostics', () => {
       expect((await get(recipient).expect(404)).body).toEqual(missing.body);
     } finally { await session.close(); }
   });
+
+
+  it('rate limits one account without affecting another account', async () => {
+    const rateLimitedAccount = `rate-${suffix}`;
+    for (let i = 0; i < 120; i++) await get(rateLimitedAccount, 'invalid.id').expect(404);
+    await get(rateLimitedAccount, 'invalid.id').expect(429).expect('Retry-After', /^[0-9]+$/);
+    await get(sender).expect(200);
+  });
+
+  it('caps concurrent graph work and recovers when the requests finish', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const run = vi.fn(async () => {
+      await held;
+      return { records: [] };
+    });
+    const session = vi.spyOn(state.driver!, 'session')
+      .mockReturnValue({ run, close: async () => {} } as unknown as ReturnType<Driver['session']>);
+    const requests = Array.from({ length: 64 }, () => get(sender).expect(404).then(response => response));
+    try {
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(64));
+      await get(sender).expect(429).expect('Retry-After', '1');
+    } finally {
+      release();
+      try { await Promise.all(requests); } finally { session.mockRestore(); }
+    }
+    await get(sender).expect(200);
+  });
 });

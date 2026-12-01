@@ -21,6 +21,7 @@ vi.mock('../../mobile/src/services/haptics', () => ({ hapticTickle: vi.fn() }));
 vi.mock('../../mobile/src/components/InAppMessageBanner', () => ({ showInAppBanner: vi.fn() }));
 vi.mock('../../mobile/src/api/socket', () => ({ connect: async () => ({ connected: true, on() {}, off() {} }), disconnect: vi.fn(), joinConversation: vi.fn(), leaveConversation: vi.fn(), emitPresenceUpdate: vi.fn(), sendMessage: vi.fn() }));
 
+import { setDeliveryReportsEnabled } from '../../mobile/src/services/deliveryReportPreference';
 import { api, clearSession, setSession } from '../../mobile/src/api/client';
 import { ChatProvider, useChat } from '../../mobile/src/contexts/ChatContext';
 import { transformMessage } from '../../mobile/src/services/messageTransform';
@@ -142,4 +143,30 @@ it('keeps public invite previews usable before identity verification without sen
   await expect(api.getInvitePreview('public-invite')).resolves.toEqual({});
   expect(fetchMock).toHaveBeenCalledOnce();
   expect(fetchMock.mock.calls[0][1].headers.authorization).toBeUndefined();
+});
+
+it('sends push reports only while the current account opted in on this device', async () => {
+  let boot!: Promise<boolean>;
+  await act(async () => { boot = chat.bootstrapIfAuthed(); });
+  await act(async () => { identity(json({ id: 'alice' })); await boot; });
+  const receipt = 'ba'.repeat(16);
+  const path = '/api/client-logs/delivery/test-message';
+  const report = () => api.reportPushDelivery('test-message', receipt, 'native_foreground');
+  const posts = () => fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === path);
+
+  await report();
+  expect(posts()).toHaveLength(0);
+  await setDeliveryReportsEnabled('other-account', true);
+  await report();
+  expect(posts()).toHaveLength(0);
+  await setDeliveryReportsEnabled('alice', true);
+  await report();
+  expect(posts()).toHaveLength(1);
+  const [, init] = posts()[0];
+  expect(init.method).toBe('POST');
+  expect(new Headers(init.headers).get('authorization')).toBe('Bearer token-B');
+  expect(JSON.parse(init.body)).toEqual({ receipt, observation: 'native_foreground' });
+  await setDeliveryReportsEnabled('alice', false);
+  await report();
+  expect(posts()).toHaveLength(1);
 });

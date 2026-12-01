@@ -7,10 +7,37 @@ import {
 } from '../services/deliveryDiagnostics.js';
 
 const router = Router();
+const REQUEST_WINDOW_MS = 60_000;
+const REQUESTS_PER_ACCOUNT = 120;
+const MAX_ACTIVE_ACCOUNTS = 4096;
+const MAX_CONCURRENT_QUERIES = 64;
+const requests = new Map<string, number>();
+let resetAt = 0;
+let inFlightQueries = 0;
+
+function rateLimit(req: Request, res: Response, next: NextFunction) {
+  const now = performance.now();
+  if (now >= resetAt) {
+    requests.clear();
+    resetAt = now + REQUEST_WINDOW_MS;
+  }
+
+  const userId = req.user!.userId;
+  const count = requests.get(userId);
+  if ((count ?? 0) >= REQUESTS_PER_ACCOUNT || (count === undefined && requests.size >= MAX_ACTIVE_ACCOUNTS)) {
+    res.set('Retry-After', String(Math.ceil((resetAt - now) / 1000)));
+    res.status(429).json({ error: 'Too many delivery evidence requests' });
+    return;
+  }
+
+  requests.set(userId, (count ?? 0) + 1);
+  next();
+}
+
 router.use((_req: Request, res: Response, next: NextFunction) => {
   res.set('Cache-Control', 'no-store');
   next();
-}, requireAuth, requireDirectSession);
+}, requireAuth, requireDirectSession, rateLimit);
 
 async function visibleMessage(userId: string, messageId: string) {
   const session = getDriver().session();
@@ -40,7 +67,22 @@ function unavailable(res: Response) {
   res.status(404).json({ error: 'Delivery evidence unavailable' });
 }
 
-router.get('/:messageId', async (req, res) => {
+function limitConcurrentQueries(
+  handler: (req: Request<{ messageId: string }>, res: Response) => Promise<void>,
+) {
+  return async (req: Request<{ messageId: string }>, res: Response) => {
+    if (inFlightQueries >= MAX_CONCURRENT_QUERIES) {
+      res.set('Retry-After', '1');
+      res.status(429).json({ error: 'Too many delivery evidence requests' });
+      return;
+    }
+
+    inFlightQueries++;
+    try { await handler(req, res); } finally { inFlightQueries--; }
+  };
+}
+
+router.get('/:messageId', limitConcurrentQueries(async (req, res) => {
   const { messageId } = req.params;
   if (!DELIVERY_MESSAGE_ID.test(messageId)) { unavailable(res); return; }
 
@@ -57,9 +99,9 @@ router.get('/:messageId', async (req, res) => {
   } catch {
     res.status(500).json({ error: 'Could not load delivery evidence' });
   }
-});
+}));
 
-router.post('/:messageId', async (req, res) => {
+router.post('/:messageId', limitConcurrentQueries(async (req, res) => {
   const { messageId } = req.params;
   const { receipt, observation } = req.body || {};
   if (!DELIVERY_MESSAGE_ID.test(messageId) || typeof receipt !== 'string' || !DELIVERY_RECEIPT.test(receipt)
@@ -80,6 +122,6 @@ router.post('/:messageId', async (req, res) => {
   } catch {
     res.status(500).json({ error: 'Could not record delivery evidence' });
   }
-});
+}));
 
 export default router;
