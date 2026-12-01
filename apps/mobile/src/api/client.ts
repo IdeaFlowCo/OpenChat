@@ -1119,6 +1119,20 @@ export type VisionSaveReceipt = {status:'saved'|'rejected'|'needs_auth'|'unavail
 export type VisionSaveRequest = {destination:'vision';kind:'excerpt'|'answer'|'summary'|'note';title:string;body:string;sourceRefs:Array<{app:'openchat';conversationId:string;messageId:string;sourceDigest:string}>;visibility:'private';idempotencyKey:string;retryOf?:string};
 export type VisionSaveReview = {status:'ready';sourceRefs:VisionSaveRequest['sourceRefs'];sourceContents:string[]} | {status:'rejected'|'unavailable';reason:string};
 export const api = {
+  reportPushDelivery: async (messageId: string, receipt: string, observation: 'native_foreground' | 'native_tap') => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      await authenticatedFetch(`${OPENCHAT_URL}/api/client-logs/delivery/${encodeURIComponent(messageId)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ receipt, observation }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  },
   connectVision: () => request<{status:string;approvalUrl?:string;confirmationCode?:string;reason?:string}>('/api/vision/connection',{method:'POST',body:'{}',expireAuthOnForbidden:false}),
   saveToVision: (input:VisionSaveRequest) => request<VisionSaveReceipt>('/api/vision/saves',{method:'POST',body:JSON.stringify(input),expireAuthOnForbidden:false}),
   reviewVisionSave: (input:VisionSaveRequest) => request<VisionSaveReview>('/api/vision/saves/review',{method:'POST',body:JSON.stringify(input),expireAuthOnForbidden:false}),

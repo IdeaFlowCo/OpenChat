@@ -119,6 +119,13 @@ export function setActiveConversationForNotifications(id: string | null): void {
   activeConversationId = id;
 }
 
+function reportPushDelivery(data: Record<string, unknown>, observation: 'native_foreground' | 'native_tap') {
+  const { messageId, deliveryReceipt } = data;
+  if (typeof messageId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(messageId)
+      || typeof deliveryReceipt !== 'string' || !/^[0-9a-f]{32}$/.test(deliveryReceipt)) return;
+  void api.reportPushDelivery(messageId, deliveryReceipt, observation).catch(() => {});
+}
+
 /**
  * Configure the foreground handler. Called once at app boot, BEFORE
  * registerForPushNotificationsAsync, so it's wired before any notifications can
@@ -131,6 +138,7 @@ export function configureNotificationHandlers(): void {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
       const data = (notification.request.content.data || {}) as { conversationId?: string };
+      reportPushDelivery(data, 'native_foreground');
       const convId = data.conversationId;
       const inThisConv = !!convId && convId === activeConversationId;
       // Check mute status — suppress banner/sound if muted.
@@ -170,6 +178,7 @@ export function addNotificationTapListener(): { remove: () => void } | null {
     const conversationId = data.conversationId;
     if (typeof conversationId !== 'string' || !conversationId.trim()) return;
     seen.add(identifier);
+    reportPushDelivery(data, 'native_tap');
     openConversation({ conversationId, lane: data.lane === 'context' ? 'context' : 'chat' });
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
   };
