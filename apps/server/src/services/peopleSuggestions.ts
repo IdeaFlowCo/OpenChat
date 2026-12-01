@@ -33,7 +33,7 @@ export const PEOPLE_SUGGESTIONS_QUERY = `
     OPTIONAL MATCH (message:Message {conversationId: dm.id})
     WHERE message.deletedAt IS NULL AND message.messageType = 'text'
       AND message.senderId IN [actor.id, person.id]
-      AND message.agentKeyId IS NULL AND message.connectorAgentId IS NULL
+      AND message.sentByKind IS NULL
       AND message.importedAt IS NULL
       AND NOT coalesce(message.viaAssistant, false) AND NOT coalesce(message.viaSecretary, false)
       AND NOT coalesce(message.viaProfileAgent, false) AND NOT coalesce(message.viaAutoResponse, false)
