@@ -41,6 +41,7 @@ describe('REST send: connector idempotency, Vision provenance and mentions', () 
     mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
       queries.push({ query, params });
       if (query.includes('blockedRelationship')) return { records: [record({ blockedRelationship: false })] };
+      if (query.includes('AS policy') || query.includes('AS entitled')) return { records: [] };
       if (query.includes('u.ideaflowIssuer AS issuer')) return { records: [record({ issuer: 'https://id.ideaflow.app/api/auth', subject: 'alice-sub' })] };
       if (query.includes('c.type AS convType')) return { records: [record({ convType })] };
       if (query.includes('p.name AS pname')) return { records: [record({ pid: 'bob', pname: 'Bob Stone' }), record({ pid: 'carol', pname: 'Carol' })] };

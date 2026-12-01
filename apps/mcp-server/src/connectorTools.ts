@@ -18,4 +18,6 @@ export const sendMessageSchema = {
   conversationId: z.string().min(1).describe('The conversation id'),
   text: z.string().min(1).describe('Message text content'),
   clientRequestId: z.string().min(1).max(200).optional().describe('Stable idempotency key for connector retries'),
+  sendAs: z.enum(['agent', 'me']).optional().describe(
+    "'agent': recipients see it was sent by your owner's agent. 'me': it looks like your owner's own message, only if they allow it. Omit to use the owner's setting."),
 };

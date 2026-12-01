@@ -57,7 +57,7 @@ export function createDelegatedConnector(options: { upstreamOrigin: string; reso
             const args = z.object(sendMessageSchema).strict().parse(rawArgs);
             if (!args.clientRequestId || !args.text.trim()) return denied();
             const message = await api.sendMessage(args.conversationId,
-              { content: args.text, clientRequestId: args.clientRequestId });
+              { content: args.text, clientRequestId: args.clientRequestId, ...(args.sendAs ? { sendAs: args.sendAs } : {}) });
             if (!message || message.dropped === true || typeof message.id !== 'string' || !message.id) {
               return unavailable();
             }

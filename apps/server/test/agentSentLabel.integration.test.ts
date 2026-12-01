@@ -65,6 +65,7 @@ integration('agent-sent messages are labelled from the auth path', () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     if (!fixture.driver) return;
     await run(`MATCH (u:User)-[:PARTICIPATES_IN|SENT|OWNS_KEY]->(n) WHERE u.id STARTS WITH $prefix DETACH DELETE n`, { prefix });
+    await run(`MATCH (a:AgentSendAudit) WHERE a.ownerId STARTS WITH $prefix DELETE a`, { prefix });
     await run(`MATCH (u:User) WHERE u.id STARTS WITH $prefix DETACH DELETE u`, { prefix });
     await fixture.driver.close();
     vi.unstubAllEnvs();
@@ -124,5 +125,88 @@ integration('agent-sent messages are labelled from the auth path', () => {
     expect(agentRetry.body?.sentByKind ?? null).toBeNull();
     const stored = await run(`MATCH (m:Message) WHERE m.id IN [$agentId, $humanId] RETURN m.id AS id, m.sentByKind AS kind`, { agentId, humanId });
     expect(Object.fromEntries(stored.records.map(r => [r.get('id'), r.get('kind')]))).toEqual({ [agentId]: 'agent', [humanId]: null });
+  });
+
+  describe('send as agent or as me (owner policy, premium)', () => {
+    const path = () => `/conversations/${conversationId}/messages`;
+    const setPolicy = (sendAsPolicy: unknown) => req(`/agent-keys/${agentKeyId}`, { sendAsPolicy }, owner, 'PATCH');
+
+    it('defaults to always-as-agent: asking for "me" is refused, never silently downgraded', async () => {
+      const refused = await req(path(), { content: 'Pretend I am Jacob', sendAs: 'me' }, owner, 'POST', agentKey);
+      expect(refused).toMatchObject({ code: 403, body: { code: 'send_as_me_not_allowed' } });
+      const invalid = await req(path(), { content: 'x', sendAs: 'human' }, owner, 'POST', agentKey);
+      expect(invalid).toMatchObject({ code: 400, body: { code: 'invalid_send_as' } });
+      const human = await req(path(), { content: 'x', sendAs: 'agent' }, owner);
+      expect(human).toMatchObject({ code: 400, body: { code: 'send_as_human' } });
+      const asAgent = await req(path(), { content: 'Explicitly as agent', sendAs: 'agent' }, owner, 'POST', agentKey);
+      expect(asAgent.body).toMatchObject({ sentByKind: 'agent' });
+      const stored = await run(`MATCH (m:Message) WHERE m.content IN ['Pretend I am Jacob', 'x'] AND m.conversationId = $conversationId RETURN count(m) AS n`, { conversationId });
+      expect(stored.records[0].get('n').toNumber()).toBe(0);
+    });
+
+    it('premium policies need the entitlement', async () => {
+      expect(await setPolicy('choose')).toMatchObject({ code: 402, body: { code: 'send_as_me_requires_premium' } });
+      expect(await setPolicy('sometimes')).toMatchObject({ code: 400 });
+      expect(await req('/agent-keys/send-as', { connectedAppPolicy: 'me' }, owner, 'PUT')).toMatchObject({ code: 402 });
+      expect(await req('/agent-keys/send-as', undefined, owner, 'GET')).toMatchObject({ code: 200, body: { entitled: false, connectedAppPolicy: 'agent' } });
+      // The deploy allowlist (Jacob's account) grants it.
+      vi.stubEnv('OPENCHAT_SEND_AS_ME_USER_IDS', `someone-else, ${owner}`);
+      expect(await req('/agent-keys/send-as', undefined, owner, 'GET')).toMatchObject({ body: { entitled: true } });
+      vi.stubEnv('OPENCHAT_SEND_AS_ME_USER_IDS', '');
+      // So does a stored entitlement.
+      await run(`MATCH (u:User {id: $owner}) SET u.entitlements = ['agent_send_as_me']`, { owner });
+      expect(await setPolicy('choose')).toMatchObject({ code: 200, body: { sendAsPolicy: 'choose' } });
+      const listed = await req('/agent-keys', undefined, owner, 'GET');
+      expect((listed.body as Array<{ id: string; sendAsPolicy: string }>).find(k => k.id === agentKeyId)?.sendAsPolicy).toBe('choose');
+    });
+
+    it('"choose": the agent picks; "me" looks human to recipients but the owner sees the truth', async () => {
+      const asMe = await req(path(), { content: 'See you Thursday!', sendAs: 'me' }, owner, 'POST', agentKey);
+      expect(asMe.code).toBe(201);
+      expect(asMe.body.sentByKind ?? null).toBeNull();
+      const preview = await run(`MATCH (c:Conversation {id: $conversationId}) RETURN c.lastMessagePreview AS p`, { conversationId });
+      expect(preview.records[0].get('p')).toBe('See you Thursday!');
+      const byDefault = await req(path(), { content: 'Default under choose' }, owner, 'POST', agentKey);
+      expect(byDefault.body).toMatchObject({ sentByKind: 'agent' });
+
+      // The recipient sees an ordinary message from Jacob and nothing about the agent.
+      const seen = await req(path(), undefined, friend, 'GET');
+      const mine = (seen.body.messages as Array<Record<string, unknown>>).find(m => m.id === asMe.body.id)!;
+      expect(mine.sentByKind ?? null).toBeNull();
+      expect(JSON.stringify(mine)).not.toMatch(/Claude|agent_key|AgentSendAudit|sendAs/);
+      // Friend's own activity view never includes Jacob's agents.
+      const friendView = await req('/agent-keys/activity', undefined, friend, 'GET');
+      expect(friendView.body.activity).toEqual([]);
+
+      // Jacob's private audit says his agent sent it as him.
+      const audit = await req('/agent-keys/activity', undefined, owner, 'GET');
+      expect(audit.code).toBe(200);
+      const rows = audit.body.activity as Array<Record<string, unknown>>;
+      expect(rows.find(r => r.messageId === asMe.body.id)).toMatchObject({ sendAs: 'me', agentName: 'Claude', via: 'agent_key', action: 'send', preview: 'See you Thursday!' });
+      expect(rows.find(r => r.messageId === byDefault.body.id)).toMatchObject({ sendAs: 'agent' });
+      expect(JSON.stringify(rows)).not.toContain(agentKey);
+    });
+
+    it('"always as me": asking for "agent" is refused; edits follow the policy and are audited', async () => {
+      expect(await setPolicy('me')).toMatchObject({ code: 200 });
+      expect(await req(path(), { content: 'As agent please', sendAs: 'agent' }, owner, 'POST', agentKey))
+        .toMatchObject({ code: 403, body: { code: 'send_as_agent_not_allowed' } });
+      const sent = await req(path(), { content: 'Lunch at noon' }, owner, 'POST', agentKey);
+      expect(sent.body.sentByKind ?? null).toBeNull();
+      const edited = await req(`/messages/${sent.body.id}`, { content: 'Lunch at 12:30' }, owner, 'PATCH', agentKey);
+      expect(edited.code).toBe(200);
+      expect(edited.body.sentByKind ?? null).toBeNull();
+      expect(await req(`/messages/${sent.body.id}`, { content: 'x', sendAs: 'agent' }, owner, 'PATCH', agentKey))
+        .toMatchObject({ code: 403, body: { code: 'send_as_agent_not_allowed' } });
+      const actions = await run(`MATCH (a:AgentSendAudit {messageId: $id}) RETURN a.action AS action, a.sendAs AS sendAs ORDER BY a.at`, { id: sent.body.id });
+      expect(actions.records.map(r => [r.get('action'), r.get('sendAs')])).toEqual([['send', 'me'], ['edit', 'me']]);
+    });
+
+    it('losing the entitlement falls back to labelled agent sends', async () => {
+      await run(`MATCH (u:User {id: $owner}) SET u.entitlements = []`, { owner });
+      const sent = await req(path(), { content: 'After premium ended' }, owner, 'POST', agentKey);
+      expect(sent.body).toMatchObject({ sentByKind: 'agent' });
+      expect(await req(path(), { content: 'x', sendAs: 'me' }, owner, 'POST', agentKey)).toMatchObject({ code: 403 });
+    });
   });
 });

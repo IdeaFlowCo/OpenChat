@@ -366,18 +366,20 @@ export function buildServer(
     {
       title: 'Send a message',
       description:
-        'Send a message to a conversation. Returns the created message with its id and timestamp.',
+        'Send a message to a conversation. Returns the created message with its id and timestamp. Recipients see it was sent by your owner\'s agent unless your owner lets this key send as them (sendAs).',
       inputSchema: {
         conversationId: sendMessageSchema.conversationId,
         text: sendMessageSchema.text,
         attachments: z.array(z.unknown()).optional(),
+        sendAs: sendMessageSchema.sendAs,
       },
     },
-    async ({ conversationId, text, attachments }) => {
+    async ({ conversationId, text, attachments, sendAs }) => {
       try {
         requireApiKey(api, 'Sending messages');
-        const body: { content: string; attachments?: unknown[] } = { content: text };
+        const body: { content: string; attachments?: unknown[]; sendAs?: 'agent' | 'me' } = { content: text };
         if (attachments && attachments.length > 0) body.attachments = attachments;
+        if (sendAs) body.sendAs = sendAs;
         const msg = await api.sendMessage(conversationId, body);
         return textResult(
           `Message sent.\nid: ${msg.id}\ncreatedAt: ${msg.createdAt || 'unknown'}`

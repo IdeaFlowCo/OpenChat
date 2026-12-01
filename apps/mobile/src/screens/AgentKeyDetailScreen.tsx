@@ -19,9 +19,10 @@ import * as Clipboard from 'expo-clipboard';
 import { buildAgentSetupBlob } from '../utils/agentSetupBlob';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../contexts/ThemeContext';
-import { api, AgentKey, OPENCHAT_URL } from '../api/client';
+import { api, AgentKey, OPENCHAT_URL, type SendAsPolicy } from '../api/client';
 import { getColors } from '../theme/colors';
 import { McpSetupCard } from '../components/McpSetupCard';
+import { SendAsPolicyPicker } from '../components/SendAsSettings';
 import type { NavProp, RouteProps } from '../navigation/types';
 
 function timeAgo(iso: string): string {
@@ -63,6 +64,19 @@ export function AgentKeyDetailScreen() {
     try { setContextEnabled((await api.setContextAgentPreferences(keyId, !contextEnabled)).enabled); }
     catch (e) { setContextError(e instanceof Error ? e.message : 'Could not update preference.'); }
     finally { setContextBusy(false); }
+  };
+
+  const [sendAsEntitled, setSendAsEntitled] = useState<boolean | null>(null);
+  const [sendAsBusy, setSendAsBusy] = useState(false);
+  const [sendAsError, setSendAsError] = useState('');
+  useFocusEffect(useCallback(() => {
+    api.getSendAsSettings().then(s => setSendAsEntitled(s.entitled)).catch(() => setSendAsEntitled(false));
+  }, []));
+  const changeSendAs = async (policy: SendAsPolicy) => {
+    setSendAsBusy(true); setSendAsError('');
+    try { const saved = await api.setAgentKeySendAs(keyId, policy); setKey(k => k ? { ...k, sendAsPolicy: saved.sendAsPolicy ?? policy } : k); }
+    catch (e) { setSendAsError(e instanceof Error ? e.message : 'Could not save.'); }
+    finally { setSendAsBusy(false); }
   };
 
   const load = useCallback(async () => {
@@ -170,6 +184,11 @@ export function AgentKeyDetailScreen() {
           <Text style={{ color: c.primary }}>{contextBusy ? 'Saving…' : contextEnabled === null ? 'Loading…' : contextEnabled ? 'On · Turn off' : 'Off · Turn on'}</Text>
         </TouchableOpacity>
         {!!contextError && <><Text accessibilityRole="alert" style={{ color: c.danger }}>{contextError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => void loadContextPreference()} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: c.primary }}>Retry preference</Text></TouchableOpacity></>}
+      </View>}
+
+      {!revoked && <View style={[styles.metaCard, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <SendAsPolicyPicker title="This agent sends messages" policy={key.sendAsPolicy ?? 'agent'} entitled={sendAsEntitled}
+          busy={sendAsBusy} error={sendAsError} onChange={p => void changeSendAs(p)} c={c} />
       </View>}
 
       {/* Revealed key */}

@@ -19,6 +19,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { resolveActor } from '../middleware/resolveActor.js';
 import { getConnectorPrincipal } from '../lib/ideaflowConnector.js';
 import { agentSenderFor } from '../services/agentSender.js';
+import { effectivePolicy, resolveSendAs, SendAsError, type SendAsMode } from '../services/agentSendAs.js';
 import { resolveInvitePreview, acceptInviteTransaction, InviteError } from '../services/inviteEntry.js';
 import { resolvePublicPersonProjection } from '../services/publicEntryProjection.js';
 import { joinUserSocketsToConversation, leaveUserSocketsFromConversation, isUserOnline, broadcastMessageToParticipants, fanoutPushForMessage } from '../websocket/chatHandler.js';
@@ -1029,6 +1030,7 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
     assistantScope,
     emojiSize: rawEmojiSize,
     provenance: rawProvenance,
+    sendAs: requestedSendAs,
   } = reviewed ? { content: reviewed.content } : req.body;
   const content = rawContent ?? text;
   // A unified-connector principal must retry with the same clientRequestId; the
@@ -1036,6 +1038,10 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   const connectorPrincipal = getConnectorPrincipal(req);
   // Agent-sent stamp: derived from how the request authenticated, never the body.
   const sentBy = agentSenderFor(req);
+  if (!sentBy && requestedSendAs !== undefined) {
+    res.status(400).json({ error: 'sendAs is only for messages an agent sends', code: 'send_as_human' });
+    return;
+  }
   const idempotentSend = Boolean(reviewed || req.connectorDelegation || connectorPrincipal);
   const provenance = parseMessageProvenance(rawProvenance);
   if (provenance === 'invalid') { res.status(400).json({ error: 'Invalid message provenance' }); return; }
@@ -1044,7 +1050,7 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   if (req.connectorDelegation && (
     typeof rawContent !== 'string' || !rawContent.trim()
     || typeof clientRequestId !== 'string' || clientRequestId.length < 1 || clientRequestId.length > 200
-    || Object.keys(req.body).some((key) => key !== 'content' && key !== 'clientRequestId')
+    || Object.keys(req.body).some((key) => key !== 'content' && key !== 'clientRequestId' && key !== 'sendAs')
   )) {
     res.status(400).json({ error: 'Delegated sends require content and a stable message id' });
     return;
@@ -1052,7 +1058,7 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   if (connectorPrincipal && (
     typeof rawContent !== 'string' || !rawContent.trim()
     || typeof clientRequestId !== 'string' || clientRequestId.length < 1 || clientRequestId.length > 200
-    || Object.keys(req.body).some((key) => !['content', 'clientRequestId', 'replyToId', 'provenance'].includes(key))
+    || Object.keys(req.body).some((key) => !['content', 'clientRequestId', 'replyToId', 'provenance', 'sendAs'].includes(key))
   )) {
     res.status(400).json({ error: 'Connector sends require content and a stable clientRequestId' });
     return;
@@ -1109,6 +1115,16 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
 
   const session = getDriver().session();
   try {
+    // As agent or as the owner, within the owner's policy (services/agentSendAs).
+    let sendAsMode: SendAsMode | null = null;
+    if (sentBy) {
+      try { sendAsMode = resolveSendAs(await effectivePolicy(session, userId, sentBy), requestedSendAs); }
+      catch (error) {
+        if (error instanceof SendAsError) { res.status(error.status).json({ error: error.message, code: error.code }); return; }
+        throw error;
+      }
+    }
+    const publicStamp = sendAsMode === 'agent' ? sentBy : null;
     // Verify participation and check blocks in both directions. Match the
     // socket path's anti-probe behavior: blocked sends report success but are
     // neither persisted nor delivered.
@@ -1176,7 +1192,7 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
     );
     const basePreview = messageContent || (hasAttachments ? attachmentsPreview(attachments as { mimeType?: unknown; filename?: unknown }[]) : '');
     // The chat list says so too when an agent sent it for the sender.
-    const preview = sentBy && basePreview ? `AI · ${basePreview}` : basePreview;
+    const preview = publicStamp && basePreview ? `AI · ${basePreview}` : basePreview;
 
     if (idempotentSend) {
       const existing = await session.run('MATCH (m:Message {id: $id}) RETURN m { .* } AS message', { id: messageId });
@@ -1229,6 +1245,10 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
         SET c.updatedAt = datetime($now),
             c.lastMessageAt = datetime($now),
             c.lastMessagePreview = left($preview, 100))
+      // The owner-only truth about agent sends, whatever recipients see.
+      FOREACH (_ IN CASE WHEN coalesce(m._created, false) AND $auditVia IS NOT NULL THEN [1] ELSE [] END |
+        CREATE (:AgentSendAudit {id: $auditId, ownerId: $senderId, messageId: m.id, conversationId: $conversationId,
+          via: $auditVia, agentName: $auditAgentName, keyId: $auditKeyId, sendAs: $auditMode, action: 'send', at: datetime($now)}))
       // Full provenance lives beside the message, never in message projections
       // that recipients, webhooks and agents receive.
       FOREACH (_ IN CASE WHEN coalesce(m._created, false) AND $provenanceJson IS NOT NULL THEN [1] ELSE [] END |
@@ -1265,9 +1285,14 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
       delegated: idempotentSend,
       mentions: mentionedUserIds,
       provenanceService: provenance ? provenance.service : null,
-      sentByKind: sentBy?.kind ?? null,
-      sentByVia: sentBy?.via ?? null,
-      sentByAgentName: sentBy?.agentName ?? null,
+      sentByKind: publicStamp?.kind ?? null,
+      sentByVia: publicStamp?.via ?? null,
+      sentByAgentName: publicStamp?.agentName ?? null,
+      auditVia: sentBy?.via ?? null,
+      auditAgentName: sentBy?.agentName ?? null,
+      auditKeyId: sentBy?.keyId ?? null,
+      auditMode: sendAsMode,
+      auditId: sentBy ? nanoid() : null,
       provenanceJson: provenance ? JSON.stringify(provenance) : null,
       content: messageContent,
       senderId: userId,
@@ -2252,9 +2277,13 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
   const session = getDriver().session();
   const userId = req.user!.userId;
   const messageId = req.params.id as string;
-  const { content } = req.body as { content?: string };
+  const { content, sendAs: requestedSendAs } = req.body as { content?: string; sendAs?: unknown };
   // Who is editing, from the auth path only (services/agentSender).
   const editedBy = agentSenderFor(req);
+  if (!editedBy && requestedSendAs !== undefined) {
+    res.status(400).json({ error: 'sendAs is only for messages an agent sends', code: 'send_as_human' });
+    return;
+  }
 
   if (!content || typeof content !== 'string' || !content.trim()) {
     res.status(400).json({ error: 'content is required' });
@@ -2277,17 +2306,34 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
 
     const conversationId = check.records[0].get('conversationId') as string;
     const now = new Date().toISOString();
+    let editMode: SendAsMode | null = null;
+    if (editedBy) {
+      try { editMode = resolveSendAs(await effectivePolicy(session, userId, editedBy), requestedSendAs); }
+      catch (error) {
+        if (error instanceof SendAsError) { res.status(error.status).json({ error: error.message, code: error.code }); return; }
+        throw error;
+      }
+    }
+    const editStamp = editMode === 'agent' ? editedBy : null;
 
     const persist = (tx: Pick<ManagedTransaction,'run'>) => tx.run(`
       MATCH (m:Message {id: $messageId})
       MATCH (sender:User {id: m.senderId})
       SET m.content = $content, m.editedAt = datetime($now)
-      // An agent's edit makes the message agent-authored, even if a person wrote
-      // it first; a person's edit never clears an agent stamp (auth path only).
+      // An agent's edit as agent labels the message even if a person wrote it;
+      // nobody's edit ever clears a label (auth path + owner policy only).
       FOREACH (_ IN CASE WHEN $sentByKind IS NULL THEN [] ELSE [1] END |
         SET m.sentByKind = $sentByKind, m.sentByVia = $sentByVia, m.sentByAgentName = $sentByAgentName)
+      FOREACH (_ IN CASE WHEN $auditVia IS NULL THEN [] ELSE [1] END |
+        CREATE (:AgentSendAudit {id: $auditId, ownerId: m.senderId, messageId: m.id, conversationId: m.conversationId,
+          via: $auditVia, agentName: $auditAgentName, keyId: $auditKeyId, sendAs: $auditMode, action: 'edit', at: datetime($now)}))
       RETURN m { .*, sender: sender { .id, .name, .avatarUrl, ${legacyEmailProjection('sender')} } } AS message
-    `, { messageId, content: content.trim(), now, sentByKind: editedBy?.kind ?? null, sentByVia: editedBy?.via ?? null, sentByAgentName: editedBy?.agentName ?? null });
+    `, {
+      messageId, content: content.trim(), now,
+      sentByKind: editStamp?.kind ?? null, sentByVia: editStamp?.via ?? null, sentByAgentName: editStamp?.agentName ?? null,
+      auditVia: editedBy?.via ?? null, auditAgentName: editedBy?.agentName ?? null, auditKeyId: editedBy?.keyId ?? null,
+      auditMode: editMode, auditId: editedBy ? nanoid() : null,
+    });
     const result = check.records[0].get('communityKind') === 'announcements' ? await withConversationLock(conversationId,async tx => {
       await assertCommunityPosting(tx,userId,conversationId);
       if (!await checkContextWriteAccess(tx,userId,conversationId,req.agentKeyId,req.agentScopes)) throw new CommunityError(403,'You cannot edit this announcement');
