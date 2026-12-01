@@ -3,7 +3,7 @@ import { getDriver } from '../db.js';
 import { requireAuth, requireDirectSession } from '../middleware/auth.js';
 import {
   DELIVERY_MESSAGE_ID, DELIVERY_RECEIPT, DELIVERY_WINDOW_MS,
-  getDeliveryDiagnostics, matchesDeliveryReceipt, recordClientDelivery,
+  getDeliveryDiagnostics, recordClientDelivery,
 } from '../services/deliveryDiagnostics.js';
 
 const router = Router();
@@ -23,10 +23,14 @@ async function visibleMessage(userId: string, messageId: string) {
         MATCH (other:User)-[:PARTICIPATES_IN]->(c)
         WHERE other.id <> $userId AND (other)-[:BLOCKED]->(u)
       })
-      RETURN toString(m.createdAt) AS createdAt
+      RETURN c.id AS conversationId, toString(m.createdAt) AS createdAt
       LIMIT 1
     `, { userId, messageId });
-    return result.records[0];
+    const row = result.records[0];
+    if (row) return {
+      subject: { userId, messageId, conversationId: row.get('conversationId') as string },
+      createdAt: row.get('createdAt') as string | null,
+    };
   } finally {
     await session.close();
   }
@@ -44,11 +48,10 @@ router.get('/:messageId', async (req, res) => {
     const userId = req.user!.userId;
     const message = await visibleMessage(userId, messageId);
     if (!message) { unavailable(res); return; }
-    const createdAt = message.get('createdAt');
     res.json({
       messageId,
-      serverAcceptance: { status: 'persisted', createdAt },
-      ...getDeliveryDiagnostics(userId, messageId),
+      serverAcceptance: { status: 'persisted', createdAt: message.createdAt },
+      ...getDeliveryDiagnostics(message.subject),
       telemetryWindowSeconds: DELIVERY_WINDOW_MS / 1000,
     });
   } catch {
@@ -68,9 +71,8 @@ router.post('/:messageId', async (req, res) => {
 
   try {
     const userId = req.user!.userId;
-    if (!matchesDeliveryReceipt(userId, messageId, receipt)
-        || !await visibleMessage(userId, messageId)
-        || !recordClientDelivery(userId, messageId, receipt, observation)) {
+    const message = await visibleMessage(userId, messageId);
+    if (!message || !recordClientDelivery(message.subject, receipt, observation)) {
       unavailable(res);
       return;
     }

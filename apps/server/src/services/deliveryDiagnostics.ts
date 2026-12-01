@@ -5,6 +5,7 @@ const MAX_ENTRIES = 10_000;
 export const DELIVERY_MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export const DELIVERY_RECEIPT = /^[0-9a-f]{32}$/;
 
+export type DeliverySubject = { userId: string; conversationId: string; messageId: string };
 type Observation = 'native_foreground' | 'native_tap';
 type DeliveryEntry = {
   receipt: string;
@@ -17,7 +18,7 @@ type DeliveryEntry = {
 // The process keeps only one bounded, short-lived summary per recipient/message.
 // A restart, a different replica, or eviction can all remove evidence.
 const entries = new Map<string, DeliveryEntry>();
-const keyFor = (userId: string, messageId: string) => JSON.stringify([userId, messageId]);
+const keyFor = ({ userId, conversationId, messageId }: DeliverySubject) => JSON.stringify([userId, conversationId, messageId]);
 
 // Entries are inserted in expiry order. Sweep unread entries without keeping
 // Node alive or scanning the active part of the store.
@@ -38,8 +39,8 @@ function findEntry(key: string) {
   return entry;
 }
 
-export function beginPushDiagnostics(userId: string, messageId: string) {
-  const key = keyFor(userId, messageId);
+export function beginPushDiagnostics(subject: DeliverySubject) {
+  const key = keyFor(subject);
   const existing = findEntry(key);
   if (existing) return existing.receipt;
 
@@ -53,23 +54,19 @@ export function beginPushDiagnostics(userId: string, messageId: string) {
 }
 
 export function recordProviderEnqueue(
-  userId: string, messageId: string, receipt: string, transport: 'native' | 'web',
+  subject: DeliverySubject, receipt: string, transport: 'native' | 'web',
 ) {
-  const entry = findEntry(keyFor(userId, messageId));
+  const entry = findEntry(keyFor(subject));
   if (entry?.receipt !== receipt) return;
   const now = new Date().toISOString();
   if (transport === 'native') entry.nativeEnqueuedAt ??= now;
   else entry.webEnqueuedAt ??= now;
 }
 
-export function matchesDeliveryReceipt(userId: string, messageId: string, receipt: string) {
-  return findEntry(keyFor(userId, messageId))?.receipt === receipt;
-}
-
 export function recordClientDelivery(
-  userId: string, messageId: string, receipt: string, observation: Observation,
+  subject: DeliverySubject, receipt: string, observation: Observation,
 ) {
-  const entry = findEntry(keyFor(userId, messageId));
+  const entry = findEntry(keyFor(subject));
   if (entry?.receipt !== receipt) return false;
   entry.client ??= { reportedAt: new Date().toISOString(), observation };
   return true;
@@ -79,8 +76,8 @@ function enqueueProjection(enqueuedAt?: string) {
   return enqueuedAt ? { status: 'provider_accepted', enqueuedAt } : { status: 'unknown' };
 }
 
-export function getDeliveryDiagnostics(userId: string, messageId: string) {
-  const entry = findEntry(keyFor(userId, messageId));
+export function getDeliveryDiagnostics(subject: DeliverySubject) {
+  const entry = findEntry(keyFor(subject));
   return {
     pushEnqueue: {
       native: enqueueProjection(entry?.nativeEnqueuedAt),
