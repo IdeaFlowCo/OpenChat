@@ -24,6 +24,7 @@ import { api, AgentKey, OPENCHAT_URL } from '../api/client';
 import { getColors } from '../theme/colors';
 import type { NavProp } from '../navigation/types';
 import { AppIcon } from '../components/AppIcon';
+import { AgentSendAsOverview } from '../components/SendAsSettings';
 
 const GUIDE_URL = `${OPENCHAT_URL}/agents`;
 
@@ -121,7 +122,7 @@ export function AgentKeysScreen() {
         </Text>
       </View>
       <AppIcon name="link" color={c.textMuted} size={18} />
-    </TouchableOpacity></View>
+    </TouchableOpacity><AgentSendAsOverview c={c} /></View>
   );
 
   return (

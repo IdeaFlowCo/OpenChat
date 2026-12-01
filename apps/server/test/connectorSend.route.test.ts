@@ -24,6 +24,8 @@ import chatRoutes from '../src/routes/chat.js';
 const callback = 'https://fixture.example.test/callback';
 const verifier = 'A'.repeat(43);
 const record = (values: Record<string, unknown>) => ({ get: (key: string) => values[key] });
+// The owner's send-as policy lookup (services/agentSendAs) is a read keyed by ownerId; count the rest.
+const routeQueries = () => mocks.run.mock.calls.filter(([, params]) => !params?.ownerId);
 
 describe('real delegated send route', () => {
   const messages = new Map<string, Record<string, unknown>>();
@@ -89,7 +91,7 @@ describe('real delegated send route', () => {
       expect(messages.size).toBe(0);
       expect(conversations.size).toBe(0);
       expect(mocks.effect).not.toHaveBeenCalled();
-      expect(mocks.run).toHaveBeenCalledTimes(2);
+      expect(routeQueries()).toHaveLength(2);
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
@@ -109,8 +111,9 @@ describe('real delegated send route', () => {
     expect(messages.size).toBe(2);
     expect(conversations.get('shared')).toEqual(preview);
     expect(mocks.effect).toHaveBeenCalledTimes(effects);
-    expect(mocks.run).toHaveBeenCalledTimes(2);
+    expect(routeQueries()).toHaveLength(2);
     expect(mocks.run.mock.calls.every(([, params]) => params.content === undefined)).toBe(true);
+    expect(mocks.run.mock.calls.every(([query]) => !String(query).includes('CREATE'))).toBe(true);
     if (process.env.OPENCHAT_TEST_EVIDENCE_DIR) writeFileSync(`${process.env.OPENCHAT_TEST_EVIDENCE_DIR}/connector-send-route.json`, JSON.stringify({
       context: 'Real chat send route via HTTP, mocked Neo4j and delivery effects; no production messages',
       first: { status: a.status, body: a.body }, retryAfterReauthorization: { status: retry.status, body: retry.body },
@@ -146,6 +149,7 @@ describe('real delegated send route', () => {
     expect(messages.size).toBe(1);
     expect(conversations.has('other')).toBe(false);
     expect(mocks.run.mock.calls.every(([, params]) => params.content === undefined)).toBe(true);
+    expect(mocks.run.mock.calls.every(([query]) => !String(query).includes('CREATE'))).toBe(true);
     expect(mocks.effect).toHaveBeenCalledTimes(effects);
     const otherGrant = await send(issue('other-grant'), 'A', 'A');
     expect(otherGrant.status).toBe(201);

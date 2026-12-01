@@ -15,7 +15,7 @@ describe('agentSenderFor derives the sender from the credential only', () => {
     expect(agentSenderFor(request({ user: { userId: 'u', embedded: 'unlinked' } }))).toBeNull();
   });
   it('an agent key uses its label', () => {
-    expect(agentSenderFor(request({ agentKeyId: 'k1', agentKeyLabel: '  Claude\n  Desktop ' }))).toEqual({ kind: 'agent', via: 'agent_key', agentName: 'Claude Desktop' });
+    expect(agentSenderFor(request({ agentKeyId: 'k1', agentKeyLabel: '  Claude\n  Desktop ' }))).toEqual({ kind: 'agent', via: 'agent_key', agentName: 'Claude Desktop', keyId: 'k1' });
     expect(agentSenderFor(request({ agentKeyId: 'k1' }))).toMatchObject({ agentName: 'OpenChat agent key' });
   });
   it('the Ideaflow connector uses its client name', () => {
