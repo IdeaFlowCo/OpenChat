@@ -3,7 +3,7 @@
 OpenChat exposes delivery evidence from a direct OpenChat account session at
 `GET /api/client-logs/delivery/{messageId}`. Use the message ID returned by
 OpenChat when the message was sent. The caller must currently belong to the
-conversation. The route gives missing, deleted and inaccessible messages the
+conversation. The route gives missing, deleted, inaccessible and ambiguous messages the
 same 404 response. It returns uncached metadata for the signed-in account.
 Embedded sessions and agent keys cannot use this route. Reads and reports
 share a limit of 120 requests per minute per account per serving process.

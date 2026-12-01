@@ -151,6 +151,24 @@ integration('OpenChat message delivery diagnostics', () => {
     await get(sender).expect(200);
   });
 
+  it('rejects ambiguous persisted matches for both lookup and native reporting', async () => {
+    const records = ['chat-a', 'chat-b'].map(id => ({
+      get: (key: string) => key === 'conversationId' ? id : createdAt,
+    }));
+    const run = vi.fn(async (_query: string) => ({ records }));
+    const session = vi.spyOn(state.driver!, 'session')
+      .mockReturnValue({ run, close: async () => {} } as unknown as ReturnType<Driver['session']>);
+    try {
+      const lookup = await get(sender).expect(404);
+      const post = await report(sender, '1'.repeat(32)).expect(404);
+      expect(lookup.body).toEqual(post.body);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run.mock.calls[0][0]).toContain('LIMIT 2');
+    } finally {
+      session.mockRestore();
+    }
+  });
+
   it('caps concurrent graph work and recovers when the requests finish', async () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });

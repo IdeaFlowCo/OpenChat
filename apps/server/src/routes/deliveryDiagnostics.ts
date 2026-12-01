@@ -50,11 +50,14 @@ async function visibleMessage(userId: string, messageId: string) {
         MATCH (other:User)-[:PARTICIPATES_IN]->(c)
         WHERE other.id <> $userId AND (other)-[:BLOCKED]->(u)
       })
-      RETURN c.id AS conversationId, toString(m.createdAt) AS createdAt
-      LIMIT 1
+      WITH DISTINCT m, c.id AS conversationId
+      RETURN conversationId, toString(m.createdAt) AS createdAt
+      LIMIT 2
     `, { userId, messageId });
-    const row = result.records[0];
-    if (row) return {
+    // Never pick one of several visible persisted matches.
+    if (result.records.length !== 1) return undefined;
+    const row = result.records[0]!;
+    return {
       subject: { userId, messageId, conversationId: row.get('conversationId') as string },
       createdAt: row.get('createdAt') as string | null,
     };
