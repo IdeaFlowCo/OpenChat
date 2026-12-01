@@ -17,7 +17,7 @@
  * policy, and anything else is an error, never a silent downgrade.
  */
 import type { ManagedTransaction } from 'neo4j-driver';
-import { nanoid } from 'nanoid';
+import { createHash } from 'node:crypto';
 import neo4j from 'neo4j-driver';
 import { getDriver } from '../db.js';
 import type { AgentSender } from './agentSender.js';
@@ -89,19 +89,13 @@ export function resolveSendAs(policy: SendAsPolicy, requested: unknown): SendAsM
   return requested === 'me' ? 'me' : 'agent';
 }
 
-/** Owner-only truth for every agent send or edit. Never projected to recipients. */
-export async function recordAgentSend(run: Runner, input: {
-  ownerId: string; messageId: string; conversationId: string; sender: AgentSender; mode: SendAsMode; action: 'send' | 'edit';
-}): Promise<void> {
-  await run.run(
-    `CREATE (:AgentSendAudit {id: $id, ownerId: $ownerId, messageId: $messageId, conversationId: $conversationId,
-       via: $via, agentName: $agentName, keyId: $keyId, sendAs: $mode, action: $action, at: datetime($now)})`,
-    {
-      id: nanoid(), ownerId: input.ownerId, messageId: input.messageId, conversationId: input.conversationId,
-      via: input.sender.via, agentName: input.sender.agentName, keyId: input.sender.keyId ?? null,
-      mode: input.mode, action: input.action, now: new Date().toISOString(),
-    },
-  );
+/**
+ * The id for a connector or delegated send made as the owner: derived from the
+ * same retry key (so retries still collapse) but shaped like an ordinary
+ * 21-character id, without the ocd_/ocu_ prefix that marks agent sends.
+ */
+export function sentAsOwnerMessageId(derivedId: string): string {
+  return createHash('sha256').update(`openchat-send-as-me:${derivedId}`).digest('base64url').slice(0, 21);
 }
 
 export type AgentActivity = {

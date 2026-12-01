@@ -19,7 +19,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { resolveActor } from '../middleware/resolveActor.js';
 import { getConnectorPrincipal } from '../lib/ideaflowConnector.js';
 import { agentSenderFor } from '../services/agentSender.js';
-import { effectivePolicy, resolveSendAs, SendAsError, type SendAsMode } from '../services/agentSendAs.js';
+import { effectivePolicy, resolveSendAs, SendAsError, sentAsOwnerMessageId, type SendAsMode } from '../services/agentSendAs.js';
 import { resolveInvitePreview, acceptInviteTransaction, InviteError } from '../services/inviteEntry.js';
 import { resolvePublicPersonProjection } from '../services/publicEntryProjection.js';
 import { joinUserSocketsToConversation, leaveUserSocketsFromConversation, isUserOnline, broadcastMessageToParticipants, fanoutPushForMessage } from '../websocket/chatHandler.js';
@@ -1122,13 +1122,20 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   const session = getDriver().session();
   try {
     // As agent or as the owner, within the owner's policy (services/agentSendAs).
+    // A refusal waits until after the idempotent-retry lookup below, so a send
+    // that already happened is answered as such even if the policy changed since.
     let sendAsMode: SendAsMode | null = null;
+    let sendAsRefusal: SendAsError | null = null;
     if (sentBy) {
       try { sendAsMode = resolveSendAs(await effectivePolicy(session, userId, sentBy), requestedSendAs); }
       catch (error) {
-        if (error instanceof SendAsError) { res.status(error.status).json({ error: error.message, code: error.code }); return; }
-        throw error;
+        if (!(error instanceof SendAsError)) throw error;
+        sendAsRefusal = error;
       }
+    }
+    if (sendAsRefusal && !idempotentSend) {
+      res.status(sendAsRefusal.status).json({ error: sendAsRefusal.message, code: sendAsRefusal.code });
+      return;
     }
     const publicStamp = sendAsMode === 'agent' ? sentBy : null;
     // Verify participation and check blocks in both directions. Match the
@@ -1180,13 +1187,19 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
     // so a WS send whose ack was lost, then retried over this REST fallback,
     // collapses to one row via MERGE instead of persisting a duplicate with a
     // fresh nanoid. See OpenChat-60y.
-    const messageId = reviewed ? reviewed.messageId : req.connectorDelegation
+    const derivedId = reviewed ? null : req.connectorDelegation
       ? 'ocd_' + createHash('sha256').update(JSON.stringify([req.connectorDelegation.clientId,
         req.connectorDelegation.connectorGrantId, req.connectorDelegation.connectorUserId,
         req.connectorDelegation.openChatUserId, clientRequestId])).digest('hex')
       : connectorPrincipal
         ? connectorMessageId(userId, conversationId as string, clientRequestId as string)
-        : clientMessageId.id || nanoid();
+        : null;
+    // A derived id's ocd_/ocu_ shape would tell recipients an agent sent it, so
+    // a message sent as the owner gets an ordinary-looking id from the same key.
+    const derivedIds = derivedId ? [derivedId, sentAsOwnerMessageId(derivedId)] : [];
+    const messageId = reviewed ? reviewed.messageId
+      : derivedId ? (sendAsMode === 'me' ? derivedIds[1] : derivedIds[0])
+      : clientMessageId.id || nanoid();
     const now = new Date().toISOString();
     // Use caption or fallback for preview
     const messageContent = hasContent ? (idempotentSend ? content as string : (content as string).trim()) : '';
@@ -1201,7 +1214,8 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
     const preview = publicStamp && basePreview ? `AI · ${basePreview}` : basePreview;
 
     if (idempotentSend) {
-      const existing = await session.run('MATCH (m:Message {id: $id}) RETURN m { .* } AS message', { id: messageId });
+      const ids = derivedIds.length ? derivedIds : [messageId];
+      const existing = await session.run('MATCH (m:Message) WHERE m.id IN $ids RETURN m { .* } AS message LIMIT 1', { ids });
       if (existing.records.length) {
         const message = toJS(existing.records[0].get('message')) as Record<string, unknown>;
         if (message.senderId !== userId || message.conversationId !== conversationId
@@ -1209,9 +1223,19 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
           res.status(409).json({ error: 'Idempotency key already used' });
           return;
         }
+        // A retry asking for the other mode is a conflict, not a silent change.
+        const sentAs = message.id === derivedIds[1] ? 'me' : 'agent';
+        if (sentBy && derivedIds.length && requestedSendAs !== undefined && requestedSendAs !== sentAs) {
+          res.status(409).json({ error: `This message was already sent as ${sentAs === 'me' ? 'you' : 'your agent'}`, code: 'send_as_conflict' });
+          return;
+        }
         res.status(200).json(message);
         return;
       }
+    }
+    if (sendAsRefusal) {
+      res.status(sendAsRefusal.status).json({ error: sendAsRefusal.message, code: sendAsRefusal.code });
+      return;
     }
 
     // Same @mention resolution as the socket path, so REST and partner sends
@@ -2342,13 +2366,15 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
         SET m.sentByKind = $sentByKind, m.sentByVia = $sentByVia, m.sentByAgentName = $sentByAgentName)
       FOREACH (_ IN CASE WHEN $auditVia IS NULL THEN [] ELSE [1] END |
         CREATE (:AgentSendAudit {id: $auditId, ownerId: m.senderId, messageId: m.id, conversationId: m.conversationId,
-          via: $auditVia, agentName: $auditAgentName, keyId: $auditKeyId, sendAs: $auditMode, action: 'edit', at: datetime($now)}))
+          via: $auditVia, agentName: $auditAgentName, keyId: $auditKeyId,
+          // What recipients see after the edit: a label is never removed.
+          sendAs: CASE WHEN m.sentByKind IS NULL THEN 'me' ELSE 'agent' END, action: 'edit', at: datetime($now)}))
       RETURN m { .*, sender: sender { .id, .name, .avatarUrl, ${legacyEmailProjection('sender')} } } AS message
     `, {
       messageId, content: content.trim(), now,
       sentByKind: editStamp?.kind ?? null, sentByVia: editStamp?.via ?? null, sentByAgentName: editStamp?.agentName ?? null,
       auditVia: editedBy?.via ?? null, auditAgentName: editedBy?.agentName ?? null, auditKeyId: editedBy?.keyId ?? null,
-      auditMode: editMode, auditId: editedBy ? nanoid() : null,
+      auditId: editedBy ? nanoid() : null,
     });
     const result = check.records[0].get('communityKind') === 'announcements' ? await withConversationLock(conversationId,async tx => {
       await assertCommunityPosting(tx,userId,conversationId);

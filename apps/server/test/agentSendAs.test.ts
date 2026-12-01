@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSendAs, SendAsError } from '../src/services/agentSendAs.js';
+import { resolveSendAs, SendAsError, sentAsOwnerMessageId } from '../src/services/agentSendAs.js';
+import { parseClientMessageId } from '../src/services/messageId.js';
 import { agentActivityLine, sendAsPolicyOptions } from '../../mobile/src/utils/agentSendAs.js';
 
 const code = (fn: () => unknown) => { try { fn(); return null; } catch (e) { return e instanceof SendAsError ? [e.status, e.code] : e; } };
@@ -26,6 +27,16 @@ describe('resolveSendAs honours sendAs only within the owner policy', () => {
         expect(code(() => resolveSendAs(policy, bad))).toEqual([400, 'invalid_send_as']);
       }
     }
+  });
+});
+
+describe('sentAsOwnerMessageId', () => {
+  it('is stable, ordinary-looking and distinct per retry key', () => {
+    const a = sentAsOwnerMessageId('ocd_' + 'a'.repeat(64));
+    expect(a).toBe(sentAsOwnerMessageId('ocd_' + 'a'.repeat(64)));
+    expect(a).toMatch(/^[A-Za-z0-9_-]{21}$/);
+    expect(parseClientMessageId(a).ok).toBe(true);
+    expect(sentAsOwnerMessageId('ocu_' + 'a'.repeat(64))).not.toBe(a);
   });
 });
 

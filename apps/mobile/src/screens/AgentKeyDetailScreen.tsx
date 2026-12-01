@@ -69,9 +69,12 @@ export function AgentKeyDetailScreen() {
   const [sendAsEntitled, setSendAsEntitled] = useState<boolean | null>(null);
   const [sendAsBusy, setSendAsBusy] = useState(false);
   const [sendAsError, setSendAsError] = useState('');
-  useFocusEffect(useCallback(() => {
-    api.getSendAsSettings().then(s => setSendAsEntitled(s.entitled)).catch(() => setSendAsEntitled(false));
-  }, []));
+  const loadSendAs = useCallback(() => {
+    setSendAsError('');
+    api.getSendAsSettings().then(s => setSendAsEntitled(s.entitled))
+      .catch(() => setSendAsError('Could not load sending settings.'));
+  }, []);
+  useFocusEffect(loadSendAs);
   const changeSendAs = async (policy: SendAsPolicy) => {
     setSendAsBusy(true); setSendAsError('');
     try { const saved = await api.setAgentKeySendAs(keyId, policy); setKey(k => k ? { ...k, sendAsPolicy: saved.sendAsPolicy ?? policy } : k); }
@@ -188,7 +191,7 @@ export function AgentKeyDetailScreen() {
 
       {!revoked && <View style={[styles.metaCard, { backgroundColor: c.surface, borderColor: c.border }]}>
         <SendAsPolicyPicker title="This agent sends messages" policy={key.sendAsPolicy ?? 'agent'} entitled={sendAsEntitled}
-          busy={sendAsBusy} error={sendAsError} onChange={p => void changeSendAs(p)} c={c} />
+          busy={sendAsBusy} error={sendAsError} onChange={p => void changeSendAs(p)} onRetry={loadSendAs} c={c} />
       </View>}
 
       {/* Revealed key */}

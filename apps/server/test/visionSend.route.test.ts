@@ -46,8 +46,8 @@ describe('REST send: connector idempotency, Vision provenance and mentions', () 
       if (query.includes('c.type AS convType')) return { records: [record({ convType })] };
       if (query.includes('p.name AS pname')) return { records: [record({ pid: 'bob', pname: 'Bob Stone' }), record({ pid: 'carol', pname: 'Carol' })] };
       if (query.includes('RETURN m.id AS id')) return { records: [record({ id: params.replyToId })] };
-      if (query.trim().startsWith('MATCH (m:Message {id: $id}) RETURN m { .* }')) {
-        const message = messages.get(params.id as string);
+      if (query.trim().startsWith('MATCH (m:Message) WHERE m.id IN $ids RETURN m { .* }')) {
+        const message = (params.ids as string[]).map(id => messages.get(id)).find(Boolean);
         return { records: message ? [record({ message })] : [] };
       }
       const existing = messages.get(params.id as string);
