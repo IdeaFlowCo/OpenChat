@@ -2024,7 +2024,6 @@ export function ChatScreen({
             {showsVisionCaption(m, currentUser?.userId) && (
               <Text style={{ color: emojiOnly || !isOwn ? c.textMetadata : ownTint(0.7), ...type.caption, marginLeft: 4 }}>{VISION_CAPTION}</Text>
             )}
-
             {/* Tick marks for own DM messages (OpenChat-0nj). Only shown
                 after the local-optimistic id is replaced by a real server id. */}
             {isOwn && !isGroup && !failed && !m.id.startsWith('local-') && (() => {
