@@ -1,6 +1,8 @@
 import { Router, Request, Response } from 'express';
+import deliveryDiagnosticsRoutes from './deliveryDiagnostics.js';
 
 const router = Router();
+router.use('/delivery', deliveryDiagnosticsRoutes);
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 120;

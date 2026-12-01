@@ -460,6 +460,12 @@ export const openapiSpec = {
   security: bearer,
   components: {
     securitySchemes: {
+      directSession: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'Direct OpenChat account sign-in.',
+      },
       bearerAuth: {
         type: 'http',
         scheme: 'bearer',
@@ -467,6 +473,15 @@ export const openapiSpec = {
       },
     },
     schemas: {
+      PushEnqueueEvidence: {
+        oneOf: [
+          { type: 'object', required: ['status'], properties: { status: { const: 'unknown' } } },
+          {
+            type: 'object', required: ['status', 'enqueuedAt'],
+            properties: { status: { const: 'provider_accepted' }, enqueuedAt: { type: 'string', format: 'date-time' } },
+          },
+        ],
+      },
       Message,
       Conversation,
       AgentKey,
@@ -507,6 +522,55 @@ export const openapiSpec = {
     { name: 'Meta', description: 'Health, spec' },
   ],
   paths: {
+    '/api/client-logs/delivery/{messageId}': {
+      get: {
+        operationId: 'getMessageDeliveryEvidence',
+        tags: ['Meta'],
+        summary: 'Read delivery evidence for your account and a visible message',
+        description: 'Use the message ID returned by the send API. A stored message confirms server acceptance. Provider acceptance means at least one successful push enqueue for your account on that transport. Client delivery is a opted-in native OpenChat foreground or tap report for your account. Push and client evidence can be unavailable after expiry, eviction, restart, or replica changes.',
+        security: [{ directSession: [] }],
+        parameters: [{ name: 'messageId', in: 'path', required: true, schema: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' } }],
+        responses: {
+          '200': ok({
+            type: 'object',
+            additionalProperties: false,
+            required: ['messageId', 'serverAcceptance', 'pushEnqueue', 'clientDelivery', 'telemetryWindowSeconds'],
+            properties: {
+              messageId: { type: 'string' },
+              serverAcceptance: {
+                type: 'object', required: ['status', 'createdAt'],
+                properties: { status: { const: 'persisted' }, createdAt: { type: ['string', 'null'] } },
+              },
+              pushEnqueue: {
+                type: 'object', required: ['native', 'web'],
+                properties: {
+                  native: { $ref: '#/components/schemas/PushEnqueueEvidence' },
+                  web: { $ref: '#/components/schemas/PushEnqueueEvidence' },
+                },
+              },
+              clientDelivery: {
+                oneOf: [
+                  { type: 'object', required: ['status'], properties: { status: { const: 'unknown' } } },
+                  {
+                    type: 'object', required: ['status', 'reportedAt', 'observation'],
+                    properties: {
+                      status: { const: 'reported' },
+                      reportedAt: { type: 'string', format: 'date-time' },
+                      observation: { enum: ['native_foreground', 'native_tap'] },
+                    },
+                  },
+                ],
+              },
+              telemetryWindowSeconds: { type: 'integer', const: 86400 },
+            },
+          }),
+          '401': errResp('Direct account credentials required'),
+          '403': errResp('Direct OpenChat sign-in required'),
+          '404': errResp('Delivery evidence unavailable'),
+          '429': errResp('Delivery evidence request limit reached'),
+        },
+      },
+    },
     '/api/friends': {
       get: { operationId: 'listFriends', tags: ['Friends'], summary: 'List accepted, incoming, and outgoing connections', responses: { '200': ok({ type: 'object', properties: { friends: { type: 'array', items: { type: 'object' } }, incoming: { type: 'array', items: { type: 'object' } }, outgoing: { type: 'array', items: { type: 'object' } } } }), '401': errResp('Unauthorized') } },
     },

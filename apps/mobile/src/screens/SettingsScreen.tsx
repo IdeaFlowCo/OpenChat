@@ -31,6 +31,7 @@ import { buildAgentSetupBlob } from '../utils/agentSetupBlob';
 import { getColors } from '../theme/colors';
 import type { NavProp } from '../navigation/types';
 import { registerForPushNotificationsAsync } from '../services/notifications';
+import { getDeliveryReportsEnabled, setDeliveryReportsEnabled } from '../services/deliveryReportPreference';
 import { ExportSheet } from '../components/ExportSheet';
 import { FeedbackModal } from '../components/FeedbackModal';
 import { openWitFeedback } from '../services/witWidget';
@@ -260,6 +261,33 @@ export function SettingsScreen() {
     }
   }, []);
   useFocusEffect(useCallback(() => { void refreshNotif(); }, [refreshNotif]));
+
+  const deliveryAccount = currentUser?.userId;
+  const [deliveryPreference, setDeliveryPreference] = useState<{ userId: string; enabled: boolean }>();
+  const [savingDeliveryPreference, setSavingDeliveryPreference] = useState(false);
+  const deliveryReportsEnabled = deliveryPreference?.userId === deliveryAccount && deliveryPreference?.enabled === true;
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS === 'web' || !deliveryAccount) return;
+    let active = true;
+    void getDeliveryReportsEnabled(deliveryAccount).then(
+      enabled => { if (active) setDeliveryPreference({ userId: deliveryAccount, enabled }); },
+      () => { if (active) setDeliveryPreference(undefined); },
+    );
+    return () => { active = false; };
+  }, [deliveryAccount]));
+
+  const changeDeliveryReports = async (enabled: boolean) => {
+    if (!deliveryAccount || savingDeliveryPreference) return;
+    setSavingDeliveryPreference(true);
+    try {
+      await setDeliveryReportsEnabled(deliveryAccount, enabled);
+      setDeliveryPreference({ userId: deliveryAccount, enabled });
+    } catch {
+      Alert.alert('Could not save delivery reports preference');
+    } finally {
+      setSavingDeliveryPreference(false);
+    }
+  };
 
   const handleEnableNotifications = useCallback(async () => {
     // First-time path (undetermined): triggers the iOS prompt via
@@ -597,6 +625,21 @@ export function SettingsScreen() {
                 <Text style={[styles.optionLabel, { color: c.textMetadata, flex: 1 }]}>Checking…</Text>
               </View>
             )}
+            <View style={[styles.optionRow, { borderTopColor: c.divider, borderTopWidth: StyleSheet.hairlineWidth }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.optionLabel, { color: c.textPrimary }]}>Send delivery reports</Text>
+                <Text style={[styles.optionHint, { color: c.textSecondary }]}>
+                  Lets you check whether this device received or opened a notification. Reports expire within 24 hours.
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="Send delivery reports"
+                value={deliveryReportsEnabled}
+                disabled={savingDeliveryPreference || !deliveryAccount || deliveryPreference?.userId !== deliveryAccount}
+                onValueChange={changeDeliveryReports}
+                trackColor={{ true: c.primary }}
+              />
+            </View>
             {/* Unified permissions panel: notifications + mic + camera + photos
                 with re-request affordances. Surfaces here so users who arrive
                 looking for "where do I re-enable that thing I denied?" find it. */}

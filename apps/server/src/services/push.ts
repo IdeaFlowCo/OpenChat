@@ -15,6 +15,7 @@
 
 import webpush from 'web-push';
 import { getDriver } from '../db.js';
+import { beginPushDiagnostics, DELIVERY_MESSAGE_ID, recordProviderEnqueue, type DeliverySubject } from './deliveryDiagnostics.js';
 
 const VAPID_PUBLIC = (process.env.VAPID_PUBLIC_KEY || '').trim();
 const VAPID_PRIVATE = (process.env.VAPID_PRIVATE_KEY || '').trim();
@@ -63,6 +64,14 @@ export interface PushPayload {
   tag?: string;
 }
 
+function pushDeliverySubject(userId: string, payload: PushPayload): DeliverySubject | undefined {
+  const { type, messageId, conversationId } = payload.data || {};
+  if ((type === 'message' || type === 'mention') && conversationId
+      && messageId && DELIVERY_MESSAGE_ID.test(messageId)) {
+    return { userId, conversationId, messageId };
+  }
+}
+
 /**
  * Send a native (Expo) push to every NativePushToken registered for the user.
  * Tokens that Expo reports as DeviceNotRegistered are deleted from Neo4j.
@@ -88,12 +97,14 @@ export async function sendNativePushToUser(
       .filter((t): t is { token: string; platform: string } => Boolean(t?.token));
     if (tokens.length === 0) return { delivered: 0, removed: 0, failed: 0 };
 
+    const subject = pushDeliverySubject(userId, payload);
+    const receipt = subject && beginPushDiagnostics(subject);
     const messages = tokens.map((t) => ({
       to: t.token,
       title: payload.title,
       body: payload.body.slice(0, 200),
       sound: 'default',
-      data: payload.data || {},
+      data: receipt ? { ...payload.data, deliveryReceipt: receipt } : payload.data || {},
     }));
 
     let delivered = 0;
@@ -125,9 +136,10 @@ export async function sendNativePushToUser(
         }>;
       };
       const tickets = Array.isArray(body.data) ? body.data : [];
-      tickets.forEach((ticket, i) => {
+      tickets.slice(0, tokens.length).forEach((ticket, i) => {
         if (ticket.status === 'ok') {
           delivered++;
+          if (subject && receipt) recordProviderEnqueue(subject, receipt, 'native');
         } else if (ticket.details?.error === 'DeviceNotRegistered') {
           gone.push(tokens[i].token);
           removed++;
@@ -194,6 +206,8 @@ export async function sendPushToUser(
     );
     if (subs.length === 0) return nativeResult;
 
+    const subject = pushDeliverySubject(userId, payload);
+    const receipt = subject && beginPushDiagnostics(subject);
     const json = JSON.stringify({
       title: payload.title,
       body: payload.body.slice(0, 200),
@@ -219,6 +233,7 @@ export async function sendPushToUser(
             json
           );
           delivered++;
+          if (subject && receipt) recordProviderEnqueue(subject, receipt, 'web');
         } catch (err) {
           const e = err as { statusCode?: number; body?: string };
           if (e.statusCode === 404 || e.statusCode === 410) {
