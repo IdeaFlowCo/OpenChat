@@ -1256,7 +1256,9 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
         m.messageType = $messageType,
         m.attachments = $attachmentsJson,
         m.mentions = $mentions,
-        m.provenanceService = $provenanceService,
+        // Shown on the message only when the agent label is; a message sent as the
+        // owner keeps its Vision provenance in the owner-only MessageProvenance node.
+        m.provenanceService = CASE WHEN $sendAsMe THEN null ELSE $provenanceService END,
         // Who actually sent it, from the auth path only (services/agentSender).
         m.sentByKind = $sentByKind,
         m.sentByVia = $sentByVia,
@@ -1323,6 +1325,7 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
       auditAgentName: sentBy?.agentName ?? null,
       auditKeyId: sentBy?.keyId ?? null,
       auditMode: sendAsMode,
+      sendAsMe: sendAsMode === 'me',
       auditId: sentBy ? nanoid() : null,
       provenanceJson: provenance ? JSON.stringify(provenance) : null,
       content: messageContent,
@@ -2336,7 +2339,7 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
       MATCH (m:Message {id: $messageId})
       WHERE m.senderId = $userId AND m.deletedAt IS NULL
       MATCH (c:Conversation {id:m.conversationId})
-      RETURN m.conversationId AS conversationId,c.communityKind AS communityKind
+      RETURN m.conversationId AS conversationId,c.communityKind AS communityKind,m.sentByKind AS sentByKind
     `, { messageId, userId });
 
     if (check.records.length === 0) {
@@ -2353,6 +2356,11 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
         if (error instanceof SendAsError) { res.status(error.status).json({ error: error.message, code: error.code }); return; }
         throw error;
       }
+    }
+    // A label is never removed, so editing a labelled message 'as me' is refused, not silently kept labelled.
+    if (editMode === 'me' && check.records[0].get('sentByKind')) {
+      res.status(409).json({ error: 'This message is already labelled as sent by your agent, and labels are never removed.', code: 'send_as_conflict' });
+      return;
     }
     const editStamp = editMode === 'agent' ? editedBy : null;
 

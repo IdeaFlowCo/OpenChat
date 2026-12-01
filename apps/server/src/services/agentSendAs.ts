@@ -17,7 +17,7 @@
  * policy, and anything else is an error, never a silent downgrade.
  */
 import type { ManagedTransaction } from 'neo4j-driver';
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import neo4j from 'neo4j-driver';
 import { getDriver } from '../db.js';
 import type { AgentSender } from './agentSender.js';
@@ -92,10 +92,13 @@ export function resolveSendAs(policy: SendAsPolicy, requested: unknown): SendAsM
 /**
  * The id for a connector or delegated send made as the owner: derived from the
  * same retry key (so retries still collapse) but shaped like an ordinary
- * 21-character id, without the ocd_/ocu_ prefix that marks agent sends.
+ * 21-character id, without the ocd_/ocu_ prefix that marks agent sends. Keyed
+ * with a server secret, so a recipient who guesses the retry key cannot
+ * recompute it and tell the message came from an agent.
  */
 export function sentAsOwnerMessageId(derivedId: string): string {
-  return createHash('sha256').update(`openchat-send-as-me:${derivedId}`).digest('base64url').slice(0, 21);
+  const key = createHmac('sha256', process.env.JWT_SECRET || 'dev-secret-change-me').update('openchat-send-as-me-id').digest();
+  return createHmac('sha256', key).update(derivedId).digest('base64url').slice(0, 21);
 }
 
 export type AgentActivity = {

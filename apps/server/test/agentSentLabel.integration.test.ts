@@ -10,6 +10,7 @@ vi.mock('../src/db.js', () => ({ getDriver: () => fixture.driver }));
 
 import chatRoutes from '../src/routes/chat.js';
 import agentKeyRoutes from '../src/routes/agentKeys.js';
+import { enqueueVisionReply } from '../src/services/visionBridge.js';
 
 // Messages an agent sends for its owner are stamped from the credential, so
 // recipients can tell; nothing in the request body can add, change or remove it.
@@ -200,6 +201,26 @@ integration('agent-sent messages are labelled from the auth path', () => {
         .toMatchObject({ code: 403, body: { code: 'send_as_agent_not_allowed' } });
       const actions = await run(`MATCH (a:AgentSendAudit {messageId: $id}) RETURN a.action AS action, a.sendAs AS sendAs ORDER BY a.at`, { id: sent.body.id });
       expect(actions.records.map(r => [r.get('action'), r.get('sendAs')])).toEqual([['send', 'me'], ['edit', 'me']]);
+      // A labelled message cannot be edited 'as me': labels are never removed, and that is said, not hidden.
+      const labelled = await run(`MATCH (m:Message {conversationId: $conversationId, sentByKind: 'agent'}) RETURN m.id AS id, m.content AS content LIMIT 1`, { conversationId });
+      const labelledId = labelled.records[0].get('id');
+      expect(await req(`/messages/${labelledId}`, { content: 'Quietly changed' }, owner, 'PATCH', agentKey))
+        .toMatchObject({ code: 409, body: { code: 'send_as_conflict' } });
+      const unchanged = await run(`MATCH (m:Message {id: $id}) RETURN m.content AS content`, { id: labelledId });
+      expect(unchanged.records[0].get('content')).toBe(labelled.records[0].get('content'));
+    });
+
+    it('a Vision note sent as the owner keeps reply routing without showing provenance', async () => {
+      const targetId = `${prefix}-vision-target`, replyId = `${prefix}-vision-reply`;
+      await run(`CREATE (:Message {id: $targetId, conversationId: $conversationId, senderId: $owner, content: 'From my note', createdAt: datetime()})
+        CREATE (:MessageProvenance {messageId: $targetId, service: 'vision', senderId: $owner, createdAt: datetime(),
+          json: '{"service":"vision","noteId":"note-1","ownerSubject":"fixture-sub"}'})
+        CREATE (:Message {id: $replyId, conversationId: $conversationId, senderId: $friend, content: 'Nice', replyToId: $targetId, createdAt: datetime()})`,
+      { targetId, replyId, conversationId, owner, friend });
+      const session = fixture.driver!.session();
+      try { expect(await enqueueVisionReply(session, replyId)).toBe(true); } finally { await session.close(); }
+      await run(`MATCH (n) WHERE (n:Message AND n.id IN [$targetId, $replyId]) OR (n:MessageProvenance AND n.messageId = $targetId)
+        OR (n:VisionReplyDelivery AND n.messageId = $replyId) DETACH DELETE n`, { targetId, replyId });
     });
 
     it('losing the entitlement falls back to labelled agent sends', async () => {
