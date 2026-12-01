@@ -230,6 +230,11 @@ export interface Message {
   emojiSize?: number | null;
   /** Originating service for messages sent from elsewhere; 'vision' = sent from Vision. */
   provenanceService?: string | null;
+  /** Server-stamped from the sending credential: 'agent' when an agent key,
+   * the Ideaflow connector or a connector delegation sent it for the sender. */
+  sentByKind?: 'agent' | null;
+  sentByVia?: 'agent_key' | 'connector' | 'delegation' | null;
+  sentByAgentName?: string | null;
 }
 
 export interface DroppedMessageSend {

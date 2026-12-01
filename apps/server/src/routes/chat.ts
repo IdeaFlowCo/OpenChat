@@ -18,6 +18,7 @@ import { legacyEmailProjection } from '../privacy/legacyEmailCompat.js';
 import { requireAuth } from '../middleware/auth.js';
 import { resolveActor } from '../middleware/resolveActor.js';
 import { getConnectorPrincipal } from '../lib/ideaflowConnector.js';
+import { agentSenderFor } from '../services/agentSender.js';
 import { resolveInvitePreview, acceptInviteTransaction, InviteError } from '../services/inviteEntry.js';
 import { resolvePublicPersonProjection } from '../services/publicEntryProjection.js';
 import { joinUserSocketsToConversation, leaveUserSocketsFromConversation, isUserOnline, broadcastMessageToParticipants, fanoutPushForMessage } from '../websocket/chatHandler.js';
@@ -1036,6 +1037,8 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   // A unified-connector principal must retry with the same clientRequestId; the
   // message id is derived from it so a retry never duplicates (OpenChat-vwgq.10).
   const connectorPrincipal = getConnectorPrincipal(req);
+  // Agent-sent stamp: derived from how the request authenticated, never the body.
+  const sentBy = agentSenderFor(req);
   const idempotentSend = Boolean(reviewed || req.connectorDelegation || connectorPrincipal);
   const provenance = parseMessageProvenance(rawProvenance);
   if (provenance === 'invalid') { res.status(400).json({ error: 'Invalid message provenance' }); return; }
@@ -1212,6 +1215,10 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
         m.attachments = $attachmentsJson,
         m.mentions = $mentions,
         m.provenanceService = $provenanceService,
+        // Who actually sent it, from the auth path only (services/agentSender).
+        m.sentByKind = $sentByKind,
+        m.sentByVia = $sentByVia,
+        m.sentByAgentName = $sentByAgentName,
         m.replyToId = $replyToId,
         m.assistantScope = $assistantScope,
         m.emojiSize = $emojiSize,
@@ -1263,6 +1270,9 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
       delegated: idempotentSend,
       mentions: mentionedUserIds,
       provenanceService: provenance ? provenance.service : null,
+      sentByKind: sentBy?.kind ?? null,
+      sentByVia: sentBy?.via ?? null,
+      sentByAgentName: sentBy?.agentName ?? null,
       provenanceJson: provenance ? JSON.stringify(provenance) : null,
       content: messageContent,
       senderId: userId,
