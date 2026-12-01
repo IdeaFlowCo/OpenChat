@@ -54,7 +54,7 @@ describe('real delegated send route', () => {
     mocks.run.mockImplementation(async (_query, params) => {
       if (params.userId) return { records: [record({ blockedRelationship: false })] };
       if (params.content === undefined) {
-        const message = messages.get(params.id);
+        const message = (params.ids as string[] | undefined ?? [params.id]).map(id => messages.get(id)).find(Boolean);
         return { records: message ? [record({ message })] : [] };
       }
       const message = { id: params.id, content: params.content, senderId: params.senderId,
@@ -95,6 +95,30 @@ describe('real delegated send route', () => {
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
+  });
+
+  it('a delegated send as the owner gets an ordinary-looking id, and a retry cannot switch modes', async () => {
+    const base = mocks.run.getMockImplementation()!;
+    const audits: Array<Record<string, unknown>> = [];
+    mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
+      if (String(query).includes('AS policy')) return { records: [record({ policy: 'choose' })] };
+      if (String(query).includes('AS entitled')) return { records: [record({ entitled: true })] };
+      if (params.auditVia) audits.push({ id: params.id, mode: params.auditMode, publicKind: params.sentByKind });
+      return base(query, params);
+    });
+    const token = issue();
+    const asMe = await send(token, 'me-1', 'Running late', 'shared', { sendAs: 'me' });
+    expect(asMe.status).toBe(201);
+    expect(asMe.body.id).toMatch(/^[A-Za-z0-9_-]{21}$/);
+    expect(asMe.body.id).not.toMatch(/^oc[ud]_/);
+    expect(audits).toEqual([{ id: asMe.body.id, mode: 'me', publicKind: null }]);
+    // Same retry key: the same message, whatever the mode would now be.
+    expect((await send(token, 'me-1', 'Running late')).body.id).toBe(asMe.body.id);
+    expect(await send(token, 'me-1', 'Running late', 'shared', { sendAs: 'agent' }))
+      .toMatchObject({ status: 409, body: { code: 'send_as_conflict' } });
+    const asAgent = await send(token, 'agent-1', 'Hello', 'shared', { sendAs: 'agent' });
+    expect(asAgent.body.id).toMatch(/^ocd_[a-f0-9]{64}$/);
+    expect(messages.size).toBe(2);
   });
 
   it('retries across reauthorization without writes, preview changes, or delivery effects', async () => {
