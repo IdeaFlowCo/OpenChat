@@ -570,6 +570,7 @@ export async function fanoutPushForMessage(
     id?: string;
     content?: string;
     sender?: { name?: string; email?: string };
+    sentByKind?: string | null;
   };
   const session = getDriver().session();
   try {
@@ -608,7 +609,8 @@ export async function fanoutPushForMessage(
     if (recipientIds.length === 0) return;
 
     const senderName = (m.sender?.name || 'Someone').trim();
-    const preview = (m.content || '').slice(0, 140);
+    // Agent-sent messages say so on the lock screen too.
+    const preview = `${m.sentByKind === 'agent' ? 'AI · ' : ''}${(m.content || '').slice(0, 140)}`;
     const mentionSet = new Set(mentionedUserIds);
 
     await Promise.all(

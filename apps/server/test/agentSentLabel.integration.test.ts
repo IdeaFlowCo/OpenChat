@@ -22,6 +22,7 @@ integration('agent-sent messages are labelled from the auth path', () => {
   let base: string;
   let conversationId: string;
   let agentKey: string;
+  let agentKeyId: string;
 
   async function run(query: string, params = {}) {
     const session = fixture.driver!.session();
@@ -58,6 +59,7 @@ integration('agent-sent messages are labelled from the auth path', () => {
     const key = await req('/agent-keys', { name: 'Fixture assistant', agentName: 'Claude', scopes: ['read', 'write'] }, owner);
     expect(key.code).toBe(201);
     agentKey = key.body.key;
+    agentKeyId = key.body.id;
   });
   afterAll(async () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
@@ -88,7 +90,39 @@ integration('agent-sent messages are labelled from the auth path', () => {
     const byContent = new Map((seen.body.messages as Array<Record<string, unknown>>).map(m => [m.content, m]));
     expect(byContent.get('Jacob asked me to confirm Thursday.')).toMatchObject({ sentByKind: 'agent', sentByAgentName: 'Claude' });
     expect(byContent.get('Hi Riley, it is me')?.sentByKind ?? null).toBeNull();
-    // Recipients never receive the owner's internal key id.
-    expect(JSON.stringify(seen.body)).not.toContain('agentKeyId');
+    // Recipients never receive the owner's key, its id or its prefix.
+    const visible = JSON.stringify(seen.body);
+    for (const secret of [agentKey, agentKeyId]) expect(visible).not.toContain(secret);
+    // The chat list preview says it was AI.
+    const preview = await run(`MATCH (c:Conversation {id: $conversationId}) RETURN c.lastMessagePreview AS p`, { conversationId });
+    expect(preview.records[0].get('p')).toBe('AI · Jacob asked me to confirm Thursday.');
+  });
+
+  it('an agent edit labels a person-written message; a person edit never clears the label', async () => {
+    const path = `/conversations/${conversationId}/messages`;
+    const human = await req(path, { content: 'Free Thursday' }, owner);
+    const edited = await req(`/messages/${human.body.id}`, { content: 'Free Friday instead', sentByKind: null }, owner, 'PATCH', agentKey);
+    expect(edited.code).toBe(200);
+    expect(edited.body).toMatchObject({ content: 'Free Friday instead', sentByKind: 'agent', sentByAgentName: 'Claude' });
+
+    const agentSent = await req(path, { content: 'Booked the table.' }, owner, 'POST', agentKey);
+    const humanEdit = await req(`/messages/${agentSent.body.id}`, { content: 'Booked the table for 4.', sentByKind: null }, owner, 'PATCH');
+    expect(humanEdit.code).toBe(200);
+    expect(humanEdit.body).toMatchObject({ content: 'Booked the table for 4.', sentByKind: 'agent' });
+  });
+
+  it('retrying a message id with another credential neither adds nor removes the label', async () => {
+    const path = `/conversations/${conversationId}/messages`;
+    const agentId = randomUUID(), humanId = randomUUID();
+    const byAgent = await req(path, { id: agentId, content: 'Agent original' }, owner, 'POST', agentKey);
+    expect(byAgent.body.sentByKind).toBe('agent');
+    const humanRetry = await req(path, { id: agentId, content: 'Agent original' }, owner);
+    expect(humanRetry.body?.sentByKind ?? 'agent').toBe('agent');
+    const byHuman = await req(path, { id: humanId, content: 'Human original' }, owner);
+    expect(byHuman.body.sentByKind ?? null).toBeNull();
+    const agentRetry = await req(path, { id: humanId, content: 'Human original' }, owner, 'POST', agentKey);
+    expect(agentRetry.body?.sentByKind ?? null).toBeNull();
+    const stored = await run(`MATCH (m:Message) WHERE m.id IN [$agentId, $humanId] RETURN m.id AS id, m.sentByKind AS kind`, { agentId, humanId });
+    expect(Object.fromEntries(stored.records.map(r => [r.get('id'), r.get('kind')]))).toEqual({ [agentId]: 'agent', [humanId]: null });
   });
 });

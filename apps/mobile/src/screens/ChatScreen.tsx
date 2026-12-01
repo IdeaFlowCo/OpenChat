@@ -114,7 +114,8 @@ import {
   isSelfDirectConversation,
 } from '../utils/conversationDisplay';
 import { shouldShowGroupSenderLabel } from '../utils/conversationPresentation';
-import { agentSentLabel, showsVisionCaption, VISION_CAPTION } from '../utils/messageProvenance';
+import { showsVisionCaption, VISION_CAPTION } from '../utils/messageProvenance';
+import { AgentSentChip } from '../components/AgentSentChip';
 
 // react-navigation's web header caps a left-aligned title's width assuming a
 // ~52pt headerRight and never lets it shrink, so a long chat name ran under the
@@ -402,8 +403,6 @@ export function ChatScreen({
   const { statuses: messageStatuses, refresh: refreshMessageStatuses } = useMessageStatuses(conversationId, currentUser?.userId, isIdentityVerified);
   const { preference: translationPreference } = useChatTranslation(conversationId);
   const [translationFocused, setTranslationFocused] = useState(false);
-  // Message whose "sent by an agent" explanation is open (tap the AI chip).
-  const [agentNoteFor, setAgentNoteFor] = useState<string | null>(null);
   useFocusEffect(useCallback(() => { setTranslationFocused(true); return () => setTranslationFocused(false); }, []));
   const [manualTranslations, setManualTranslations] = useState<Record<string, { content: string; version: number }>>({});
   const offerTranslation = messages.slice(-20).some(m => !m.deletedAt && m.senderId !== currentUser?.userId && likelyNeedsTranslation(m.content, translationPreference.language));
@@ -2025,23 +2024,7 @@ export function ChatScreen({
             {showsVisionCaption(m, currentUser?.userId) && (
               <Text style={{ color: emojiOnly || !isOwn ? c.textMetadata : ownTint(0.7), ...type.caption, marginLeft: 4 }}>{VISION_CAPTION}</Text>
             )}
-            {/* Sent by an agent on the sender's behalf: shown to everyone (server-stamped). */}
-            {(() => {
-              const agentLabel = agentSentLabel(m, getUserDisplayName(m.sender), currentUser?.userId);
-              if (!agentLabel) return null;
-              return (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`${agentLabel.chip}. Tap for details`}
-                  accessibilityState={{ expanded: agentNoteFor === m.id }}
-                  testID="agent-sent-chip"
-                  onPress={() => setAgentNoteFor(current => (current === m.id ? null : m.id))}
-                  style={{ marginLeft: 6, minHeight: 24, justifyContent: 'center' }}
-                >
-                  <Text style={{ color: emojiOnly || !isOwn ? c.textMetadata : ownTint(0.8), ...type.caption, fontWeight: '600' }}>{agentLabel.chip}</Text>
-                </TouchableOpacity>
-              );
-            })()}
+
             {/* Tick marks for own DM messages (OpenChat-0nj). Only shown
                 after the local-optimistic id is replaced by a real server id. */}
             {isOwn && !isGroup && !failed && !m.id.startsWith('local-') && (() => {
@@ -2055,14 +2038,14 @@ export function ChatScreen({
               return <Text style={{ color: ownTint(0.5), fontSize: 10, marginLeft: 3 }}>✓</Text>;
             })()}
           </View>
-          {agentNoteFor === m.id && (() => {
-            const agentLabel = agentSentLabel(m, getUserDisplayName(m.sender), currentUser?.userId);
-            return agentLabel ? (
-              <Text accessibilityLiveRegion="polite" testID="agent-sent-explanation" style={{ color: emojiOnly || !isOwn ? c.textMetadata : ownTint(0.8), ...type.caption, marginTop: 4 }}>
-                {agentLabel.explanation}
-              </Text>
-            ) : null;
-          })()}
+          {/* Sent by an agent on the sender's behalf: shown to everyone (server-stamped). */}
+          <AgentSentChip
+            message={m}
+            senderName={getUserDisplayName(m.sender)}
+            currentUserId={currentUser?.userId}
+            color={emojiOnly || !isOwn ? c.textMetadata : ownTint(0.8)}
+            textStyle={type.caption}
+          />
         </MessageBubble>
         {isOwn && failed && m.id.startsWith('local-') && (
           <View style={{ flexDirection: 'row', alignSelf: 'flex-end', gap: 8 }}>
