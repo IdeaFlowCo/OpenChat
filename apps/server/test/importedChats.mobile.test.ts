@@ -104,11 +104,13 @@ describe('imported chats front door', () => {
     expect(mocks.navigation.navigate).toHaveBeenCalledWith('ImportedChats');
   });
 
-  it('is registered in the Chats stack and placed on the phone and desktop Chats lists', () => {
+  it('is registered in the Chats stack and reachable through compact tools on phone and desktop', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
     const app = read('../../mobile/App.tsx');
     for (const name of ['ImportedChats', 'ImportedChat', 'ImportedPerson']) expect(app).toContain(`name="${name}"`);
-    expect(read('../../mobile/src/screens/ConversationsScreen.tsx')).toContain('<ImportedChatsLink />');
+    expect(read('../../mobile/src/screens/ConversationsScreen.tsx')).toContain('<ConversationShortcuts');
+    expect(read('../../mobile/src/components/ConversationList.tsx')).toContain('<ConversationShortcuts');
+    expect(read('../../mobile/src/components/ConversationShortcuts.tsx')).toContain('<ImportedChatsLink variant="link" />');
     expect(read('../../mobile/src/components/ConversationList.tsx')).toContain('<ImportedChatsLink variant=');
     expect(read('../../../docs/surface-map.md')).toMatch(/\| `ImportedChats` .*\*\*Imported chats\*\*/);
   });
