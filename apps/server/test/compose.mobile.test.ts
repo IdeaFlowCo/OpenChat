@@ -117,3 +117,40 @@ it.each(['web', 'ios', 'android'])('keeps website paste local, reads on ask and 
   expect(mocks.send).toHaveBeenCalledWith('reviewed');
   expect(mocks.navigation.replace).toHaveBeenCalledWith('Chat', { conversationId: 'site-chat' });
 });
+
+it('keeps a typed dotted personal name as a people search; bare domains and URLs become websites', async () => {
+  await act(async () => { root = create(React.createElement(NewConversationScreen)); });
+  const input = (label: string) => root!.root.findAllByType('TextInput').find(n => n.props.accessibilityLabel === label);
+  const websiteOpen = () => !!input('Question about this website');
+  for (const name of ['j.smith', 'ann.lee', 'j.li', 'j.ng', 'john.wu', 'a.xu', 'j.smith:8080']) {
+    await act(async () => input('To')!.props.onChangeText(name));
+    expect(websiteOpen()).toBe(false);
+  }
+  // A dotted name still searches people.
+  mocks.getContacts.mockClear();
+  await act(async () => input('To')!.props.onChangeText('john.wu'));
+  await act(async () => vi.advanceTimersByTime(350));
+  expect(mocks.getContacts).toHaveBeenCalled();
+  for (const site of ['airline.test', 'united.com', 'bbc.co.uk', 'x.com', 't.co', 'g.co', 'example.co', 'xn--80ak6aa92e.xn--p1ai', 'https://j.smith', 'brand.airline/baggage', 'j.smith?x']) {
+    await act(async () => input('To')!.props.onChangeText(site));
+    expect(websiteOpen()).toBe(true);
+  }
+  expect(mocks.ask).not.toHaveBeenCalled();
+  expect(mocks.review).not.toHaveBeenCalled();
+});
+
+it('steers an unverified representative to a private question and says nothing was sent', async () => {
+  mocks.review.mockResolvedValue({ status: 'unverified' });
+  mocks.ask.mockResolvedValue({ status: 'answered', answer: 'Two bags.', quote: 'Two bags are allowed.', url: 'https://shop.test/bags' });
+  await act(async () => { root = create(React.createElement(NewConversationScreen)); });
+  const input = (label: string) => root!.root.findAllByType('TextInput').find(n => n.props.accessibilityLabel === label)!;
+  await act(async () => input('To').props.onChangeText('https://shop.test/bags'));
+  await act(async () => input('Question about this website').props.onChangeText('How many bags?'));
+  await act(async () => button('Find official representative')!.props.onPress());
+  expect(texts().join('\n')).toContain('No message was sent to the site. You can still ask your agent privately.');
+  expect(mocks.ask).not.toHaveBeenCalled();
+  expect(mocks.send).not.toHaveBeenCalled();
+  await act(async () => button('Ask my agent privately')!.props.onPress());
+  expect(mocks.ask).toHaveBeenCalledWith({ url: 'https://shop.test/bags', question: 'How many bags?', excerpt: undefined });
+  expect(mocks.send).not.toHaveBeenCalled();
+});
