@@ -55,7 +55,7 @@ export function SocialExperienceProvider({ children }: { children: ReactNode }) 
   const { isAuthed } = useChat();
   const [preferences, setPreferences] = useState<SocialPreferences>(DEFAULT_PREFERENCES);
   const [layoutPreference, setLayoutPreferenceState] = useState<LayoutPreference>('auto');
-  const [storiesCollapsed, setStoriesCollapsedState] = useState(false);
+  const [storiesCollapsed, setStoriesCollapsedState] = useState(true);
   const [storiesIntroDismissed, setStoriesIntroDismissed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function SocialExperienceProvider({ children }: { children: ReactNode }) 
       if (layout === 'auto' || layout === 'compact' || layout === 'split') {
         setLayoutPreferenceState(layout);
       }
-      setStoriesCollapsedState(collapsed === 'true');
+      setStoriesCollapsedState(collapsed !== 'false');
       setStoriesIntroDismissed(intro === 'true');
     }).catch(() => {
       // Device-local display preferences are helpful, not boot-critical.

@@ -43,6 +43,7 @@ import {
   getDirectConversationTitle,
   getUserDisplayName,
 } from '../utils/conversationDisplay';
+import { ConversationShortcuts } from './ConversationShortcuts';
 import { StoriesStrip } from './StoriesStrip';
 import { formatListTime, onlinePresence } from '../utils/listTime';
 import type { FeedStory } from '../api/client';
@@ -232,8 +233,8 @@ export function ConversationList({ activeId, onSelect, onStartChat, compact, onC
       style={{ backgroundColor: c.background }}
       data={orderedConversations}
       keyExtractor={item => item.id}
-      ListHeaderComponent={<><View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{!compact && <ConnectAgentLink />}{!isUnlinkedEmbed() && <MachineAgentLink />}<ContextReviewLink compact={compact} />{!isUnlinkedEmbed() && <BeeperChatsLink compact={compact} />}
-{!isUnlinkedEmbed() && <ImportedChatsLink variant={compact ? 'compact' : 'link'} />}</View>{onCreateStory && onOpenStory && onOpenReview ? (
+      ListHeaderComponent={<>{compact || isUnlinkedEmbed() ? <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{!compact && <ConnectAgentLink />}{!isUnlinkedEmbed() && <MachineAgentLink />}<ContextReviewLink compact={compact} />{!isUnlinkedEmbed() && <BeeperChatsLink compact={compact} />}
+{!isUnlinkedEmbed() && <ImportedChatsLink variant={compact ? 'compact' : 'link'} />}</View> : <ConversationShortcuts />}{onCreateStory && onOpenStory && onOpenReview ? (
         <StoriesStrip
           compact={compact}
           onCreate={onCreateStory}

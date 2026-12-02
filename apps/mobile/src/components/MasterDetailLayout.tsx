@@ -458,10 +458,12 @@ export function MasterDetailLayout({ detail }: { detail?: ReactNode } = {}) {
             </Pressable>
           </>
         )}
+        {(collapsed || isUnlinkedEmbed()) && <>
         <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Friends', { section: 'friends' })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: collapsed ? 4 : 16 }}>
           <Text style={{ color: c.primary, fontWeight: '600', textAlign: collapsed ? 'center' : 'left', fontSize: 13 }}>People</Text>
         </Pressable>
         <CommunitiesLink compact={collapsed} />
+        </>}
         <View style={{ flex: 1 }}>
           <ConversationList
             activeId={activeConversationId}

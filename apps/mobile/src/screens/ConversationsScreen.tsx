@@ -31,11 +31,9 @@ import { serif } from '../theme/typography';
 import { Avatar } from '../components/Avatar';
 import { BotBadge } from '../components/BotBadge';
 import { AppIcon } from '../components/AppIcon';
-import { Chip, ListRow } from '../components/ui';
+import { ConversationShortcuts } from '../components/ConversationShortcuts';
 import { formatListTime, onlinePresence } from '../utils/listTime';
 import { AgentOverlayButton } from '../components/AgentOverlayButton';
-import { BeeperChatsLink } from '../components/BeeperChatsLink';
-import { ImportedChatsLink } from '../components/ImportedChatsLink';
 import { HeaderBarButton } from '../components/HeaderBarButton';
 import { ConnectionStatusLine } from '../components/ConnectionStatusLine';
 import { StoriesStrip } from '../components/StoriesStrip';
@@ -234,7 +232,6 @@ export function ConversationsScreen() {
           <HeaderBarButton onPress={() => navigation.navigate('NewConversation')} accessibilityLabel="New message">
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <AppIcon name="compose" color={c.primary} size={19} />
-              <Text style={{ color: c.primary, fontSize: 14, fontWeight: '600' }}>New message</Text>
             </View>
           </HeaderBarButton>
         </View>
@@ -279,19 +276,7 @@ export function ConversationsScreen() {
         keyExtractor={item => item.id}
         ListHeaderComponent={
           <View>
-          {!isUnlinkedEmbed() && (
-            <ListRow
-              icon="people"
-              title="People"
-              onPress={() => navigation.navigate('Friends', { section: friendRequestCount ? 'requests' : 'friends' })}
-              accessibilityLabel={friendRequestCount ? `People, ${friendRequestCount} friend ${friendRequestCount === 1 ? 'request' : 'requests'}` : 'People'}
-              trailing={friendRequestCount ? <Chip label={`Requests ${friendRequestCount}`} selected /> : undefined}
-              style={[styles.peopleRow, { borderBottomColor: c.divider }]}
-            />
-          )}
-          {!isUnlinkedEmbed() && <ListRow icon="people" title="Communities" onPress={() => navigation.navigate('Communities')} style={[styles.peopleRow, { borderBottomColor: c.divider }]} />}
-          {!isUnlinkedEmbed() && <BeeperChatsLink />}
-          {!isUnlinkedEmbed() && <ImportedChatsLink />}
+          <ConversationShortcuts friendRequestCount={friendRequestCount} />
           <StoriesStrip
             onCreate={() => navigation.navigate('StoryComposer')}
             onOpenStory={(story) => navigation.navigate('StoryViewer', { story })}
