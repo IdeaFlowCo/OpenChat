@@ -13,7 +13,7 @@ import { useSocialExperience } from '../contexts/SocialExperienceContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { getColors } from '../theme/colors';
 import { capsLabel } from '../theme/typography';
-import { radius, space, type } from '../theme/tokens';
+import { space, touchTarget, type } from '../theme/tokens';
 import { AppIcon } from './AppIcon';
 import { Avatar } from './Avatar';
 
@@ -63,6 +63,13 @@ export function StoriesStrip({ compact, onCreate, onOpenStory, onOpenReview }: S
     <View style={[styles.shell, { backgroundColor: c.surface, borderBottomColor: c.border }]}>
       <View style={styles.headingRow}>
         <Text accessibilityRole="header" style={[type.eyebrow, styles.heading, { color: c.textMetadata }]}>Stories</Text>
+        <TouchableOpacity onPress={onCreate} accessibilityRole="button" accessibilityLabel="Share a new Story" style={styles.inlineAction}>
+          <AppIcon name="plus" color={c.primary} size={20} />
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onOpenReview} accessibilityRole="button" accessibilityLabel="Open agent Review" style={styles.inlineAction}>
+          <AppIcon name="sparkle" color={c.primary} size={20} />
+        </TouchableOpacity>
+        {(loading || stories.length > 0) && (
         <TouchableOpacity
           onPress={() => void setStoriesCollapsed(!storiesCollapsed)}
           accessibilityRole="button"
@@ -71,10 +78,10 @@ export function StoriesStrip({ compact, onCreate, onOpenStory, onOpenReview }: S
           style={styles.collapseButton}
         >
           <Text style={[type.label, { color: c.textSecondary, fontWeight: '600' }]}>{storiesCollapsed ? 'Show' : 'Hide'}</Text>
-        </TouchableOpacity>
+        </TouchableOpacity>)}
       </View>
 
-      {!storiesCollapsed && (
+      {!storiesCollapsed && (loading || stories.length > 0) && (
         <>
           <ScrollView
             horizontal
@@ -82,28 +89,6 @@ export function StoriesStrip({ compact, onCreate, onOpenStory, onOpenReview }: S
             contentContainerStyle={styles.rail}
             accessibilityRole="list"
           >
-            <TouchableOpacity
-              onPress={onCreate}
-              accessibilityLabel="Share a new Story"
-              style={styles.tile}
-            >
-              <View style={[styles.newCircle, { borderColor: c.primary, backgroundColor: c.surfaceElevated }]}>
-                <AppIcon name="plus" color={c.primary} size={22} />
-              </View>
-              <Text numberOfLines={1} style={[styles.tileLabel, { color: c.textPrimary }]}>Share</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onOpenReview}
-              accessibilityLabel="Open agent Review"
-              style={styles.tile}
-            >
-              <View style={[styles.agentCircle, { backgroundColor: c.primaryMuted }]}>
-                <AppIcon name="sparkle" color={c.primary} size={22} />
-              </View>
-              <Text numberOfLines={1} style={[styles.tileLabel, { color: c.primary }]}>Review</Text>
-            </TouchableOpacity>
-
             {loading && <ActivityIndicator color={c.primary} style={{ marginHorizontal: 18 }} />}
             {!loading && stories.map(story => (
               <TouchableOpacity
@@ -127,14 +112,13 @@ export function StoriesStrip({ compact, onCreate, onOpenStory, onOpenReview }: S
 }
 
 const styles = StyleSheet.create({
-  shell: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: space[2] },
+  shell: { borderBottomWidth: StyleSheet.hairlineWidth },
   headingRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space[4], gap: space[2] },
   heading: { flex: 1 },
   collapseButton: { minWidth: 60, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  inlineAction: { minWidth: touchTarget, minHeight: touchTarget, alignItems: 'center', justifyContent: 'center' },
   rail: { alignItems: 'center', gap: space[2], paddingHorizontal: space[3], paddingTop: space[1], paddingBottom: 2 },
   tile: { width: 68, minHeight: 78, alignItems: 'center' },
-  newCircle: { width: 54, height: 54, borderRadius: 27, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  agentCircle: { width: 54, height: 54, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   storyCircle: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   tileLabel: { ...capsLabel, width: 68, textAlign: 'center', marginTop: 5, textTransform: 'none', letterSpacing: 0, fontSize: 11 },
   expiry: { fontSize: 9, marginTop: 1 },

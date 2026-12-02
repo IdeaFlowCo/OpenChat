@@ -296,7 +296,7 @@
   },
   "src/screens/ConversationsScreen.tsx": {
     "no-restricted-syntax": {
-      "count": 9
+      "count": 8
     }
   },
   "src/screens/ForwardPickerScreen.tsx": {
