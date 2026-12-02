@@ -949,7 +949,7 @@ export function SettingsScreen() {
           </TouchableOpacity>
         </View>
       </View></View>}
-      <AppStamp />
+      <AppStamp showBuildTime />
 
       <ExportSheet
         visible={exportSheetVisible}
