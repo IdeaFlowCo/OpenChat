@@ -76,6 +76,17 @@ describe('stamp visibility clock', () => {
     expect(time.props.dateTime).toBe(mocks.stamp.commitTime);
     expect(time.props.title).toContain('2026');
   });
+  it('shows the recorded build time separately from the commit time in Settings details', async () => {
+    await act(async () => { tree = create(React.createElement(AppStamp, { showBuildTime: true })); });
+    expect(tree.root.findAllByType('time').map(node => node.props.dateTime)).toEqual([mocks.stamp.commitTime]);
+    await act(async () => tree.root.findByType('button').props.onClick());
+    expect(tree.root.findAllByType('time').map(node => node.props.dateTime)).toEqual([
+      mocks.stamp.commitTime,
+      mocks.stamp.buildTime,
+    ]);
+    await act(async () => tree.root.findByType('button').props.onClick());
+    expect(tree.root.findAllByType('time')).toHaveLength(1);
+  });
   it('ticks once per minute only while visible, refreshes on return, and cleans up', async () => {
     function Probe() { stamp = useAppStamp(); return null; }
     await act(async () => { tree = create(React.createElement(Probe)); });

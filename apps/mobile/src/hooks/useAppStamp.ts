@@ -28,5 +28,9 @@ export function useAppStamp() {
     return () => { clearInterval(timer); subscription.remove(); };
   }, [time]);
   const detail = time ? exactStamp(stamp, time) : null;
-  return { version: stamp.version, time, detail, exact, toggle: () => setExact(value => !value), label: time ? `Updated ${exact ? detail : relativeStamp(time, now)}` : null };
+  const buildTime = stampTime({ ...stamp, event: 'build' });
+  const buildDetail = buildTime && buildTime !== time
+    ? new Date(buildTime).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'long' })
+    : null;
+  return { version: stamp.version, time, detail, buildTime, buildDetail, exact, toggle: () => setExact(value => !value), label: time ? `Updated ${exact ? detail : relativeStamp(time, now)}` : null };
 }
