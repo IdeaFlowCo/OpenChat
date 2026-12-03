@@ -1970,7 +1970,7 @@ function friendlyAssistantError(err: unknown): string {
 async function visionOriginMessage(conversationId: string, messageId: string): Promise<string | undefined> {
   const s = getDriver().session({ defaultAccessMode: 'READ' });
   try {
-    const r = await s.run(`MATCH (m:Message {id:$messageId, conversationId:$conversationId}) WHERE m.provenanceService = 'vision' RETURN m.id AS id`, { messageId, conversationId });
+    const r = await s.run(`MATCH (m:Message {id:$messageId, conversationId:$conversationId}) WHERE EXISTS { MATCH (:MessageProvenance {messageId: m.id, service: 'vision'}) } RETURN m.id AS id`, { messageId, conversationId });
     return r.records[0]?.get('id') ?? undefined;
   } finally { await s.close(); }
 }

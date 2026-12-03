@@ -909,6 +909,23 @@ export interface AgentKey {
   lastUsedAt?: string | null;
   expiresAt?: string | null;
   revokedAt?: string | null;
+  /** What this key may send as: 'agent' (labelled, free), 'choose' or 'me' (premium). */
+  sendAsPolicy?: SendAsPolicy;
+}
+
+export type SendAsPolicy = 'agent' | 'choose' | 'me';
+
+/** Owner-only record of a message an agent sent or edited, including ones sent as the owner. */
+export interface AgentActivity {
+  messageId: string;
+  conversationId: string;
+  conversationTitle: string | null;
+  preview: string;
+  via: 'agent_key' | 'connector' | 'delegation' | string;
+  agentName: string;
+  sendAs: 'agent' | 'me';
+  action: 'send' | 'edit';
+  at: string;
 }
 
 /** Returned from createAgentKey — includes the full plaintext key. */
@@ -2136,6 +2153,22 @@ export const api = {
   /** Reveal the full plaintext key (writes audit log). */
   revealAgentKey: (id: string) =>
     request<{ id: string; name: string; key: string }>(`/api/agent-keys/${id}/reveal`),
+
+  /** Change what an agent key may send as (premium policies need the entitlement). */
+  setAgentKeySendAs: (id: string, sendAsPolicy: SendAsPolicy) =>
+    request<AgentKey>(`/api/agent-keys/${id}`, { method: 'PATCH', body: JSON.stringify({ sendAsPolicy }) }),
+
+  /** Entitlement and the send-as policy for connected apps (Ideaflow connector). */
+  getSendAsSettings: () =>
+    request<{ entitled: boolean; connectedAppPolicy: SendAsPolicy }>('/api/agent-keys/send-as'),
+  setConnectedAppSendAs: (connectedAppPolicy: SendAsPolicy) =>
+    request<{ entitled: boolean; connectedAppPolicy: SendAsPolicy }>('/api/agent-keys/send-as', {
+      method: 'PUT', body: JSON.stringify({ connectedAppPolicy }),
+    }),
+
+  /** Owner-only: what your agents sent, newest first. */
+  listAgentActivity: (limit = 50) =>
+    request<{ activity: AgentActivity[] }>(`/api/agent-keys/activity?limit=${limit}`),
 
   /** Revoke an agent key immediately. */
   revokeAgentKey: (id: string) =>

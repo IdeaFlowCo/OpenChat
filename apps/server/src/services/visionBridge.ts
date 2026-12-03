@@ -97,8 +97,10 @@ export async function enqueueVisionReply(tx: Pick<ManagedTransaction, 'run'>, me
   const source = await tx.run(`MATCH (m:Message {id:$messageId})
     WHERE m.replyToId IS NOT NULL AND m.deletedAt IS NULL
     MATCH (target:Message {id:m.replyToId, conversationId:m.conversationId})
-    WHERE target.provenanceService = 'vision'
+    // The owner-only provenance node is canonical: messages sent as the owner
+    // carry no provenanceService (services/agentSendAs).
     MATCH (p:MessageProvenance {messageId:target.id})
+    WHERE p.service = 'vision'
     // Only while the owner still belongs to the chat, and never across a block.
     MATCH (owner:User {id:target.senderId})-[:PARTICIPATES_IN]->(:Conversation {id:m.conversationId})
     OPTIONAL MATCH (sender:User {id:m.senderId})

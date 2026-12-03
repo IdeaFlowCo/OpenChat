@@ -24,6 +24,8 @@ import chatRoutes from '../src/routes/chat.js';
 const callback = 'https://fixture.example.test/callback';
 const verifier = 'A'.repeat(43);
 const record = (values: Record<string, unknown>) => ({ get: (key: string) => values[key] });
+// The owner's send-as policy lookup (services/agentSendAs) is a read keyed by ownerId; count the rest.
+const routeQueries = () => mocks.run.mock.calls.filter(([, params]) => !params?.ownerId);
 
 describe('real delegated send route', () => {
   const messages = new Map<string, Record<string, unknown>>();
@@ -52,7 +54,7 @@ describe('real delegated send route', () => {
     mocks.run.mockImplementation(async (_query, params) => {
       if (params.userId) return { records: [record({ blockedRelationship: false })] };
       if (params.content === undefined) {
-        const message = messages.get(params.id);
+        const message = (params.ids as string[] | undefined ?? [params.id]).map(id => messages.get(id)).find(Boolean);
         return { records: message ? [record({ message })] : [] };
       }
       const message = { id: params.id, content: params.content, senderId: params.senderId,
@@ -89,10 +91,34 @@ describe('real delegated send route', () => {
       expect(messages.size).toBe(0);
       expect(conversations.size).toBe(0);
       expect(mocks.effect).not.toHaveBeenCalled();
-      expect(mocks.run).toHaveBeenCalledTimes(2);
+      expect(routeQueries()).toHaveLength(2);
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
+  });
+
+  it('a delegated send as the owner gets an ordinary-looking id, and a retry cannot switch modes', async () => {
+    const base = mocks.run.getMockImplementation()!;
+    const audits: Array<Record<string, unknown>> = [];
+    mocks.run.mockImplementation(async (query: string, params: Record<string, unknown>) => {
+      if (String(query).includes('AS policy')) return { records: [record({ policy: 'choose' })] };
+      if (String(query).includes('AS entitled')) return { records: [record({ entitled: true })] };
+      if (params.auditVia) audits.push({ id: params.id, mode: params.auditMode, publicKind: params.sentByKind });
+      return base(query, params);
+    });
+    const token = issue();
+    const asMe = await send(token, 'me-1', 'Running late', 'shared', { sendAs: 'me' });
+    expect(asMe.status).toBe(201);
+    expect(asMe.body.id).toMatch(/^[A-Za-z0-9_-]{21}$/);
+    expect(asMe.body.id).not.toMatch(/^oc[ud]_/);
+    expect(audits).toEqual([{ id: asMe.body.id, mode: 'me', publicKind: null }]);
+    // Same retry key: the same message, whatever the mode would now be.
+    expect((await send(token, 'me-1', 'Running late')).body.id).toBe(asMe.body.id);
+    expect(await send(token, 'me-1', 'Running late', 'shared', { sendAs: 'agent' }))
+      .toMatchObject({ status: 409, body: { code: 'send_as_conflict' } });
+    const asAgent = await send(token, 'agent-1', 'Hello', 'shared', { sendAs: 'agent' });
+    expect(asAgent.body.id).toMatch(/^ocd_[a-f0-9]{64}$/);
+    expect(messages.size).toBe(2);
   });
 
   it('retries across reauthorization without writes, preview changes, or delivery effects', async () => {
@@ -109,8 +135,9 @@ describe('real delegated send route', () => {
     expect(messages.size).toBe(2);
     expect(conversations.get('shared')).toEqual(preview);
     expect(mocks.effect).toHaveBeenCalledTimes(effects);
-    expect(mocks.run).toHaveBeenCalledTimes(2);
+    expect(routeQueries()).toHaveLength(2);
     expect(mocks.run.mock.calls.every(([, params]) => params.content === undefined)).toBe(true);
+    expect(mocks.run.mock.calls.every(([query]) => !String(query).includes('CREATE'))).toBe(true);
     if (process.env.OPENCHAT_TEST_EVIDENCE_DIR) writeFileSync(`${process.env.OPENCHAT_TEST_EVIDENCE_DIR}/connector-send-route.json`, JSON.stringify({
       context: 'Real chat send route via HTTP, mocked Neo4j and delivery effects; no production messages',
       first: { status: a.status, body: a.body }, retryAfterReauthorization: { status: retry.status, body: retry.body },
@@ -146,6 +173,7 @@ describe('real delegated send route', () => {
     expect(messages.size).toBe(1);
     expect(conversations.has('other')).toBe(false);
     expect(mocks.run.mock.calls.every(([, params]) => params.content === undefined)).toBe(true);
+    expect(mocks.run.mock.calls.every(([query]) => !String(query).includes('CREATE'))).toBe(true);
     expect(mocks.effect).toHaveBeenCalledTimes(effects);
     const otherGrant = await send(issue('other-grant'), 'A', 'A');
     expect(otherGrant.status).toBe(201);

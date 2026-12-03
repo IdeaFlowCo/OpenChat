@@ -16,6 +16,8 @@ export type AgentSender = {
   kind: 'agent';
   via: 'agent_key' | 'connector' | 'delegation';
   agentName: string;
+  /** Internal: the agent key, for the owner's policy and private audit only. Never stored on a message. */
+  keyId?: string;
 };
 
 function cleanName(raw: unknown, fallback: string): string {
@@ -25,7 +27,7 @@ function cleanName(raw: unknown, fallback: string): string {
 
 export function agentSenderFor(req: Request): AgentSender | null {
   if (req.agentKeyId) {
-    return { kind: 'agent', via: 'agent_key', agentName: cleanName(req.agentKeyLabel, 'OpenChat agent key') };
+    return { kind: 'agent', via: 'agent_key', agentName: cleanName(req.agentKeyLabel, 'OpenChat agent key'), keyId: req.agentKeyId };
   }
   const principal = getConnectorPrincipal(req);
   if (principal) {
