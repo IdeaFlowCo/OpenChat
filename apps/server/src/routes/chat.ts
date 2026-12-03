@@ -18,6 +18,7 @@ import { legacyEmailProjection } from '../privacy/legacyEmailCompat.js';
 import { requireAuth } from '../middleware/auth.js';
 import { resolveActor } from '../middleware/resolveActor.js';
 import { getConnectorPrincipal } from '../lib/ideaflowConnector.js';
+import { agentSenderFor } from '../services/agentSender.js';
 import { resolveInvitePreview, acceptInviteTransaction, InviteError } from '../services/inviteEntry.js';
 import { resolvePublicPersonProjection } from '../services/publicEntryProjection.js';
 import { joinUserSocketsToConversation, leaveUserSocketsFromConversation, isUserOnline, broadcastMessageToParticipants, fanoutPushForMessage } from '../websocket/chatHandler.js';
@@ -1036,6 +1037,8 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
   // A unified-connector principal must retry with the same clientRequestId; the
   // message id is derived from it so a retry never duplicates (OpenChat-vwgq.10).
   const connectorPrincipal = getConnectorPrincipal(req);
+  // Agent-sent stamp: derived from how the request authenticated, never the body.
+  const sentBy = agentSenderFor(req);
   const idempotentSend = Boolean(reviewed || req.connectorDelegation || connectorPrincipal);
   const provenance = parseMessageProvenance(rawProvenance);
   if (provenance === 'invalid') { res.status(400).json({ error: 'Invalid message provenance' }); return; }
@@ -1177,7 +1180,9 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
     const hasAudio = hasAttachments && (attachments as { mimeType?: string }[]).some(
       (a) => typeof a?.mimeType === 'string' && a.mimeType.startsWith('audio/')
     );
-    const preview = messageContent || (hasAttachments ? attachmentsPreview(attachments as { mimeType?: unknown; filename?: unknown }[]) : '');
+    const basePreview = messageContent || (hasAttachments ? attachmentsPreview(attachments as { mimeType?: unknown; filename?: unknown }[]) : '');
+    // The chat list says so too when an agent sent it for the sender.
+    const preview = sentBy && basePreview ? `AI · ${basePreview}` : basePreview;
 
     if (idempotentSend) {
       const existing = await session.run('MATCH (m:Message {id: $id}) RETURN m { .* } AS message', { id: messageId });
@@ -1212,6 +1217,10 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
         m.attachments = $attachmentsJson,
         m.mentions = $mentions,
         m.provenanceService = $provenanceService,
+        // Who actually sent it, from the auth path only (services/agentSender).
+        m.sentByKind = $sentByKind,
+        m.sentByVia = $sentByVia,
+        m.sentByAgentName = $sentByAgentName,
         m.replyToId = $replyToId,
         m.assistantScope = $assistantScope,
         m.emojiSize = $emojiSize,
@@ -1263,6 +1272,9 @@ async function sendChatMessage(req: Request, res: Response, reviewed?: ReviewedW
       delegated: idempotentSend,
       mentions: mentionedUserIds,
       provenanceService: provenance ? provenance.service : null,
+      sentByKind: sentBy?.kind ?? null,
+      sentByVia: sentBy?.via ?? null,
+      sentByAgentName: sentBy?.agentName ?? null,
       provenanceJson: provenance ? JSON.stringify(provenance) : null,
       content: messageContent,
       senderId: userId,
@@ -2257,6 +2269,8 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
   const userId = req.user!.userId;
   const messageId = req.params.id as string;
   const { content } = req.body as { content?: string };
+  // Who is editing, from the auth path only (services/agentSender).
+  const editedBy = agentSenderFor(req);
 
   if (!content || typeof content !== 'string' || !content.trim()) {
     res.status(400).json({ error: 'content is required' });
@@ -2284,8 +2298,12 @@ router.patch('/messages/:id', resolveActor, async (req: Request, res: Response) 
       MATCH (m:Message {id: $messageId})
       MATCH (sender:User {id: m.senderId})
       SET m.content = $content, m.editedAt = datetime($now)
+      // An agent's edit makes the message agent-authored, even if a person wrote
+      // it first; a person's edit never clears an agent stamp (auth path only).
+      FOREACH (_ IN CASE WHEN $sentByKind IS NULL THEN [] ELSE [1] END |
+        SET m.sentByKind = $sentByKind, m.sentByVia = $sentByVia, m.sentByAgentName = $sentByAgentName)
       RETURN m { .*, sender: sender { .id, .name, .avatarUrl, ${legacyEmailProjection('sender')} } } AS message
-    `, { messageId, content: content.trim(), now });
+    `, { messageId, content: content.trim(), now, sentByKind: editedBy?.kind ?? null, sentByVia: editedBy?.via ?? null, sentByAgentName: editedBy?.agentName ?? null });
     const result = check.records[0].get('communityKind') === 'announcements' ? await withConversationLock(conversationId,async tx => {
       await assertCommunityPosting(tx,userId,conversationId);
       if (!await checkContextWriteAccess(tx,userId,conversationId,req.agentKeyId,req.agentScopes)) throw new CommunityError(403,'You cannot edit this announcement');

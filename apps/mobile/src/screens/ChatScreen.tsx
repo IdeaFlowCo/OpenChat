@@ -115,6 +115,7 @@ import {
 } from '../utils/conversationDisplay';
 import { shouldShowGroupSenderLabel } from '../utils/conversationPresentation';
 import { showsVisionCaption, VISION_CAPTION } from '../utils/messageProvenance';
+import { AgentSentChip } from '../components/AgentSentChip';
 
 // react-navigation's web header caps a left-aligned title's width assuming a
 // ~52pt headerRight and never lets it shrink, so a long chat name ran under the
@@ -2036,6 +2037,14 @@ export function ChatScreen({
               return <Text style={{ color: ownTint(0.5), fontSize: 10, marginLeft: 3 }}>✓</Text>;
             })()}
           </View>
+          {/* Sent by an agent on the sender's behalf: shown to everyone (server-stamped). */}
+          <AgentSentChip
+            message={m}
+            senderName={getUserDisplayName(m.sender)}
+            currentUserId={currentUser?.userId}
+            color={emojiOnly || !isOwn ? c.textMetadata : ownTint(0.8)}
+            textStyle={type.caption}
+          />
         </MessageBubble>
         {isOwn && failed && m.id.startsWith('local-') && (
           <View style={{ flexDirection: 'row', alignSelf: 'flex-end', gap: 8 }}>
