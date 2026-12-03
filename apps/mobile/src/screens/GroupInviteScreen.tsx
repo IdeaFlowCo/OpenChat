@@ -26,10 +26,12 @@ import { api } from '../api/client';
 import type { NavProp, RouteProps } from '../navigation/types';
 
 interface InviteData {
-  token: string;
+  /** Null for an Unlinked group: its join link lives on Unlinked and is managed there. */
+  token: string | null;
   url: string;
-  expiresAt: string;
-  usesLeft: number;
+  expiresAt: string | null;
+  usesLeft: number | null;
+  managedBy?: 'unlinked';
 }
 
 export function GroupInviteScreen() {
@@ -82,6 +84,7 @@ export function GroupInviteScreen() {
           onPress: async () => {
             setRevoking(true);
             try {
+              if (!invite.token) return;
               await api.revokeInvite(conversationId, invite.token);
               // Generate a new invite immediately
               await loadInvite();
@@ -153,7 +156,7 @@ export function GroupInviteScreen() {
           </Text>
 
           <Text style={[styles.meta, { color: c.textMetadata }]}>
-            {invite.usesLeft} uses remaining
+            {invite.managedBy === 'unlinked' ? 'The Unlinked group’s join link. Manage or revoke it on Unlinked.' : `${invite.usesLeft} uses remaining`}
           </Text>
 
           <TouchableOpacity
@@ -164,7 +167,7 @@ export function GroupInviteScreen() {
             <Text style={[styles.btnText, { color: c.onPrimary }]}>{copied ? 'Copied!' : 'Copy link'}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
+          {invite.managedBy !== 'unlinked' && invite.token && <TouchableOpacity
             style={[styles.revokeBtn, { borderColor: c.danger }]}
             onPress={handleRevoke}
             disabled={revoking}
@@ -174,7 +177,7 @@ export function GroupInviteScreen() {
               ? <ActivityIndicator color={c.danger} size="small" />
               : <Text style={{ color: c.danger, fontWeight: '600' }}>Revoke &amp; regenerate</Text>
             }
-          </TouchableOpacity>
+          </TouchableOpacity>}
         </>
       )}
     </View>
