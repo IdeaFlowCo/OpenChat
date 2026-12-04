@@ -1722,7 +1722,8 @@ export const api = {
     conversationId: string,
     opts?: { expiresInDays?: number; maxUses?: number }
   ) =>
-    request<{ token: string; url: string; expiresAt: string; usesLeft: number }>(
+    // An Unlinked group's chat answers with the group's join link: no token, expiry or use count.
+    request<{ token: string | null; url: string; expiresAt: string | null; usesLeft: number | null; managedBy?: 'unlinked' }>(
       `/api/chat/conversations/${conversationId}/invites`,
       {
         method: 'POST',

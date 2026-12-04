@@ -101,7 +101,8 @@ export function GroupSettingsScreen() {
     if (trimmed === (conversation.title || '')) return;
     setSavingTitle(true);
     try {
-      await renameConversation(conversationId, trimmed);
+      const note = await renameConversation(conversationId, trimmed);
+      if (note) { Alert.alert('Unlinked group', note); return; }
       // Light-touch success feedback: the title in the header + chat list
       // updates via the conversation:updated socket event, but the user is on
       // this screen, so confirm explicitly so they know the save landed.
@@ -119,8 +120,9 @@ export function GroupSettingsScreen() {
   const onAdd = async (u: User) => {
     setAdding(u.id);
     try {
-      await addParticipant(conversationId, u.id);
+      const note = await addParticipant(conversationId, u.id);
       setAddQuery('');
+      if (note) Alert.alert('Unlinked group', note);
     } catch (err) {
       Alert.alert('Could not add', err instanceof Error ? err.message : String(err));
     } finally {

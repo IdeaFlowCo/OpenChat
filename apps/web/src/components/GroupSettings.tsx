@@ -94,9 +94,9 @@ export function GroupSettings({ open, onClose, conversation }: GroupSettingsProp
     }
     setSavingTitle(true);
     try {
-      await renameConversation(conversation.id, trimmed);
+      const note = await renameConversation(conversation.id, trimmed);
       setEditingTitle(false);
-      toast.success('Group renamed');
+      toast.success(note || 'Group renamed');
     } catch (e) {
       toastError(e instanceof Error ? e.message : 'Failed to rename group', { id: 'rename-group' });
     } finally {
@@ -107,10 +107,10 @@ export function GroupSettings({ open, onClose, conversation }: GroupSettingsProp
   const handleAdd = async (user: User) => {
     setBusyUserId(user.id);
     try {
-      await addParticipant(conversation.id, user.id);
+      const note = await addParticipant(conversation.id, user.id);
       setSearch('');
       setResults([]);
-      toast.success(`Added ${userDisplayName(user, currentUser)}`);
+      toast.success(note || `Added ${userDisplayName(user, currentUser)}`);
     } catch (e) {
       toastError(e instanceof Error ? e.message : 'Failed to add member', { id: 'add-member' });
     } finally {
