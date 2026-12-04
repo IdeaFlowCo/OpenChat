@@ -78,7 +78,8 @@ export async function forwardUnlinkedGroupAction(
 }
 
 const MESSAGES: Record<string, string> = {
-  invited: 'Invitation sent on Unlinked. They join the chat when they accept.',
+  // Unlinked sends no notification for group invitations: say where the person finds it.
+  invited: 'Invited on Unlinked. They can accept it under My groups on unlinked.ai, then they join this chat.',
   removed: 'Removed from the Unlinked group and this chat.',
   left: 'You left the Unlinked group and this chat.',
   renamed: 'Group renamed on Unlinked.',
